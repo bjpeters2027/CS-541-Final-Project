@@ -108,7 +108,8 @@ def build_task(cache, seen_classes, objective, seed):
 def make_objective(model_name, embedding, loss, config, task):
     """
     Build the Optuna objective: train the final linear layer on cached features with the trial's
-    hyperparameters, report validation accuracy after every epoch for pruning, and return the best.
+    hyperparameters, report validation accuracy after every epoch for pruning, and return the
+    accuracy after the last epoch, since final training keeps the model from its last epoch.
     """
 
     (train_x, train_y), (val_x, val_y), train_classes, val_classes = task
@@ -156,8 +157,10 @@ def make_objective(model_name, embedding, loss, config, task):
             if trial.should_prune():
                 raise optuna.TrialPruned()
 
+        # Recorded for analysis; a high learning rate can peak early and then decline.
         trial.set_user_attr("best_epoch", best_epoch)
-        return best_accuracy
+        trial.set_user_attr("best_epoch_accuracy", best_accuracy)
+        return accuracy
 
     return objective
 
