@@ -28,6 +28,17 @@ class ArchiveBackedImageDataset(Dataset):
         self.target_column = target_column
         self._local = threading.local()
 
+    def __getstate__(self):
+        # On Windows, DataLoader workers receive a pickled copy of the dataset, and the cache
+        # of open archives can't be pickled; each worker opens its own instead.
+        state = self.__dict__.copy()
+        del state["_local"]
+        return state
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        self._local = threading.local()
+
     def _archive(self, path: str):
         cache = getattr(self._local, "archives", None)
         if cache is None:

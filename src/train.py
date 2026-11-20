@@ -145,7 +145,7 @@ def train_experiment(experimentname, criterion, model, config, modelArchitecture
     if model_classes != num_classes:
         raise ValueError(f"The model predicts {model_classes} classes but there are {num_classes} seen classes.")
     
-    optimizer = torch.optim.Adam(model.parameters(), lr=hyperparameters["learning_rate"])
+    optimizer = torch.optim.Adam(model.parameters(), lr=hyperparameters["learning_rate"], weight_decay=hyperparameters["weight_decay"])
     
     epochs = training_args["epochs"]
     
@@ -155,12 +155,31 @@ def train_experiment(experimentname, criterion, model, config, modelArchitecture
     
     save_model(model, f"{experimentname}_model", modelArchitecture, config=config, experimentName=experimentname, embeddingModel=embeddingModel)
 
-def initializer(model_name, embedding_choice, loss_choice):
+def apply_tuned_params(config, tuned_params):
+    """
+    Override configuration values with the best hyperparameters found by src/tune.py.
+
+    Args:
+        config (dict): Loaded model configuration, updated in place.
+        tuned_params (str | None): Path to a <study>_optuna.json file written by src/tune.py, or None.
+    """
+    
+    if tuned_params is None:
+        return
+    with open(tuned_params) as f:
+        best_params = json.load(f)["best_params"]
+    for section, key in (("hyperparameters", "learning_rate"), ("hyperparameters", "weight_decay"),
+                         ("training_args", "batch_size"), ("model", "logit_scale")):
+        if key in best_params:
+            config[section][key] = best_params[key]
+
+def initializer(model_name, embedding_choice, loss_choice, tuned_params=None):
     embeddingModel = None
     
     if model_name == Models.CNN_EMBED:
         modelArchitecture = Models.CNN_EMBED
         config = load_config(f"{Models.CNN_EMBED}_config")
+        apply_tuned_params(config, tuned_params)
         
         if str(embedding_choice) == "1":
             embeddingModel = Embedding.WORD2VEC
@@ -183,6 +202,7 @@ def initializer(model_name, embedding_choice, loss_choice):
     else:
         modelArchitecture = Models.CNN_NOEMBED
         config = load_config(f"{Models.CNN_NOEMBED}_config")
+        apply_tuned_params(config, tuned_params)
         
         model = initialize_model_noembed(config)
         criterion = nn.CrossEntropyLoss()
@@ -190,7 +210,8 @@ def initializer(model_name, embedding_choice, loss_choice):
     return criterion, model, config, modelArchitecture, embeddingModel
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
+    # python -m src.train <experiment_name> <model> <embedding_choice> <loss_choice> [tuned_params.json]
+    if len(sys.argv) not in (5, 6):
         sys.exit(1)
     else:
-        train_experiment(sys.argv[1], *initializer(sys.argv[2], sys.argv[3], sys.argv[4]))
+        train_experiment(sys.argv[1], *initializer(*sys.argv[2:]))

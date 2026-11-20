@@ -9,7 +9,7 @@ model:
 data:
   manifest: "imagenet.parquet"
   seen_classes: "seen.json"
-  num_workers: 0
+  num_workers: 4
 
 training_args:
   batch_size: 32
@@ -17,3 +17,4 @@ training_args:
 
 hyperparameters:
   learning_rate: 0.0001
+  weight_decay: 0.0
