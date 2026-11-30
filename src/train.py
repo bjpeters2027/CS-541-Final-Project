@@ -1,5 +1,6 @@
 import os
 import sys
+import copy
 from pathlib import Path
 
 import pandas as pd
@@ -23,6 +24,8 @@ from src.utils.load_data import load_data
 from src.utils.load_model import save_model
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+
+THRESHOLD = True
 
 def forward_and_loss(model, inputs, labels, criterion, temp = 1):
     if isinstance(model, CNNEmbed) and isinstance(criterion, nn.CosineEmbeddingLoss):
@@ -85,6 +88,7 @@ def train_model(model, train_data, test_data, criterion, optimizer, epochs):
     test_accuracies = []
     for epoch in range(epochs):
         running_train_loss = 0
+        prev_model = copy.deepcopy(model.state_dict())
         model.train()
         for inputs, labels in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", unit="batch", mininterval=1.0):
             inputs, labels = inputs.to(device), labels.to(device)
@@ -95,10 +99,14 @@ def train_model(model, train_data, test_data, criterion, optimizer, epochs):
             optimizer.step()
             running_train_loss += loss.item()
             
-        train_losses.append(running_train_loss / len(train_data))
-        
         running_test_loss, running_test_accuracy = test_model(model, test_data, criterion)
-                
+            
+        if THRESHOLD and len(test_losses) != 0 and running_test_loss > test_losses[-1]:
+            model.load_state_dict(prev_model)
+            print(f"Stopped training at epoch {epochs - 1}")
+            return train_losses, test_losses, test_accuracies
+            
+        train_losses.append(running_train_loss / len(train_data))
         test_losses.append(running_test_loss)
         test_accuracies.append(running_test_accuracy)
                 
