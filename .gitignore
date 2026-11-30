@@ -228,3 +228,6 @@ __marimo__/
 # Generated ImageNet manifests
 /src/artifacts/data/imagenet_train.csv
 /src/artifacts/data/imagenet_classes.csv
+
+*.err
+*.out
