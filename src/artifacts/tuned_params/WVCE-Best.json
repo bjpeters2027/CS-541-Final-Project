@@ -1,0 +1,13 @@
+{
+  "study_name": "W2V-CE",
+  "trial": 22,
+  "validation_loss": 6.226928835779131,
+  "validation_accuracy": 0.37494581707845687,
+  "params": {
+    "learning_rate": 0.0014974114005740543,
+    "batch_size": 8,
+    "weight_decay": 1.1338733233122377e-06,
+    "lr_schedule": "cosine",
+    "label_smoothing": 0.1712581835074027
+  }
+}

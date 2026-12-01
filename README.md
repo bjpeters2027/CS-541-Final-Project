@@ -78,5 +78,11 @@ out 100 seen classes and maximizes zero-shot accuracy on them. Test partitions a
 never used.
 
 The best hyperparameters are saved to `src/artifacts/results/<study>_optuna.json`.
-Pass that file as a fifth argument to train with them:
+Training uses the team's tuned hyperparameters automatically: each embedding
+experiment reads its file in `src/artifacts/tuned_params` (`WVCE`, `WVCs`, `BCE`,
+`BCs` for Word2Vec/BERT with cross-entropy/cosine), including label smoothing and
+a constant or cosine learning-rate schedule, and prints what it applied. To use
+another file, such as a `src.tune` result, pass it as a fifth argument:
 `python -m src.train <experiment_name> <model> <embedding_choice> <loss_choice> <file>`.
+Training stops early once validation loss has not improved for 3 epochs and keeps
+the best epoch's weights (`THRESHOLD` and `PATIENCE` in `src/train.py`).

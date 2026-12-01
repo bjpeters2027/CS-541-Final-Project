@@ -8,6 +8,7 @@ class Paths(StrEnum):
     CLASSIFIERS = "src/artifacts/models/classifiers"
     EMBEDDING = "src/artifacts/models/embedding"
     RESULTS = "src/artifacts/results"
+    TUNED_PARAMS = "src/artifacts/tuned_params"
     VISUALS = "src/artifacts/visuals"
     CONFIGS = "src/configs"
     UTILS = "src/utils"

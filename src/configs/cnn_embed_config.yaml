@@ -21,5 +21,8 @@ training_args:
   epochs: 20
 
 hyperparameters:
+  # Overridden at train time by the experiment's file in src/artifacts/tuned_params, if any.
   learning_rate: 0.0001
   weight_decay: 0.0
+  label_smoothing: 0.0
+  lr_schedule: "constant"

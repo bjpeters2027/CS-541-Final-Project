@@ -174,7 +174,8 @@ class CNNEmbedTests(unittest.TestCase):
     def test_cli_string_choices_select_both_losses(self) -> None:
         for embedding_choice, embedding_type in (("1", Embedding.WORD2VEC), ("2", Embedding.BERT)):
             for loss_choice, loss_type in (("1", nn.CrossEntropyLoss), ("2", nn.CosineEmbeddingLoss)):
-                with patch("src.train.load_config", return_value={}), patch(
+                config = {"hyperparameters": {"label_smoothing": 0.0}}
+                with patch("src.train.load_config", return_value=config), patch(
                     "src.train.initialize_model_embed", return_value=self.model
                 ) as factory:
                     criterion, model, _, _, embedding = initializer(
@@ -183,7 +184,7 @@ class CNNEmbedTests(unittest.TestCase):
                 self.assertIsInstance(criterion, loss_type)
                 self.assertIs(model, self.model)
                 self.assertEqual(embedding, embedding_type)
-                factory.assert_called_once_with(embedding_type, {})
+                factory.assert_called_once_with(embedding_type, config)
 
 
 if __name__ == "__main__":

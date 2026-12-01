@@ -1,4 +1,3 @@
-import os
 import sys
 import copy
 from pathlib import Path
@@ -25,16 +24,28 @@ from src.utils.load_model import save_model
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+# Early stopping: end training once validation loss has not improved for PATIENCE epochs in a row,
+# and keep the weights from the epoch with the lowest validation loss. Set THRESHOLD to False to
+# train for every epoch and keep the final weights.
 THRESHOLD = True
+PATIENCE = 3
 
-def forward_and_loss(model, inputs, labels, criterion, temp = 1):
+# The team's tuned hyperparameters for each embedding experiment, keyed by (embedding_choice, loss_choice).
+TUNED_PARAMS_FILES = {
+    ("1", "1"): "WVCE-Best.json",
+    ("1", "2"): "WVCs-Best.json",
+    ("2", "1"): "BCE-Best.json",
+    ("2", "2"): "BCs-Best.json",
+}
+
+def forward_and_loss(model, inputs, labels, criterion):
     if isinstance(model, CNNEmbed) and isinstance(criterion, nn.CosineEmbeddingLoss):
         embeddings = model.encode_images(inputs)
         targets = model.class_embeddings[labels]
         positive_pairs = embeddings.new_ones(labels.shape)
         loss = criterion(embeddings, targets, positive_pairs)
         return model.score_embeddings(embeddings), loss
-    logits = model(inputs) / temp
+    logits = model(inputs)
     return logits, criterion(logits, labels)
 
 def test_model(model, test_data, criterion):
@@ -70,9 +81,10 @@ def test_model(model, test_data, criterion):
     
     return test_loss, test_accuracy
 
-def train_model(model, train_data, test_data, criterion, optimizer, epochs):
+def train_model(model, train_data, test_data, criterion, optimizer, epochs, scheduler=None):
     """
-    Train the given model using the provided data loader, loss criterion, and optimizer for a speecified number of epochs.
+    Train the given model using the provided data loader, loss criterion, and optimizer for up to a specified number of epochs.
+    With THRESHOLD on, stops early once validation loss has not improved for PATIENCE epochs, and keeps the best epoch's weights.
 
     Args:
         model (nn.Module): The model we are training
@@ -80,15 +92,16 @@ def train_model(model, train_data, test_data, criterion, optimizer, epochs):
         test_data (dl.DataLoader): The data loader evaluated after each epoch (the validation partition)
         criterion (nn.Module): The loss function used compute the loss
         optimizer (torch.optim.Optimizer): The optimizer used to update the model's parameters
-        epochs (int): The number of epochs we will train over
+        epochs (int): The maximum number of epochs we will train over
+        scheduler (torch.optim.lr_scheduler.LRScheduler, optional): Stepped once per epoch. Defaults to None.
     """
-    
+
     train_losses = []
     test_losses = []
     test_accuracies = []
+    best_loss, best_epoch, best_state = float("inf"), 0, None
     for epoch in range(epochs):
         running_train_loss = 0
-        prev_model = copy.deepcopy(model.state_dict())
         model.train()
         for inputs, labels in tqdm(train_data, desc=f"Epoch {epoch+1}/{epochs}", unit="batch", mininterval=1.0):
             inputs, labels = inputs.to(device), labels.to(device)
@@ -98,14 +111,11 @@ def train_model(model, train_data, test_data, criterion, optimizer, epochs):
             loss.backward()
             optimizer.step()
             running_train_loss += loss.item()
-            
+        if scheduler is not None:
+            scheduler.step()
+
         running_test_loss, running_test_accuracy = test_model(model, test_data, criterion)
-            
-        if THRESHOLD and len(test_losses) != 0 and running_test_loss > test_losses[-1]:
-            model.load_state_dict(prev_model)
-            print(f"Stopped training at epoch {epochs - 1}")
-            return train_losses, test_losses, test_accuracies
-            
+
         train_losses.append(running_train_loss / len(train_data))
         test_losses.append(running_test_loss)
         test_accuracies.append(running_test_accuracy)
@@ -116,7 +126,17 @@ def train_model(model, train_data, test_data, criterion, optimizer, epochs):
             f"Test Loss: {running_test_loss:.4f}, "
             f"Test Accuracy: {running_test_accuracy:.4f}"
         )
-        
+
+        if running_test_loss < best_loss:
+            best_loss, best_epoch, best_state = running_test_loss, epoch + 1, copy.deepcopy(model.state_dict())
+        elif THRESHOLD and epoch + 1 - best_epoch >= PATIENCE:
+            print(f"Stopped early after epoch {epoch + 1}: validation loss has not improved since epoch {best_epoch}.")
+            break
+
+    if THRESHOLD and best_state is not None:
+        model.load_state_dict(best_state)
+        print(f"Kept the weights from epoch {best_epoch}, which had the lowest validation loss.")
+
     return train_losses, test_losses, test_accuracies
 
 def save_metrics(train_losses, test_losses, test_accuracies, filename="metrics"):
@@ -163,26 +183,18 @@ def train_experiment(experimentname, criterion, model, config, modelArchitecture
         raise ValueError(f"The model predicts {model_classes} classes but there are {num_classes} seen classes.")
 
     print(f"Device: {device} | Training batches: {len(train_loader)} | Validation batches: {len(val_loader)}", flush=True)
-    train_fraction = float(os.environ.get("TRAIN_FRACTION", "1.0"))
-    data_config["train_fraction"] = train_fraction
-    train_loader, test_loader, val_loader = load_data(
-        data_config["datafile"],
-        training_args["batch_size"],
-        data_config["test_split"],
-        data_config["val_split"],
-        train_fraction=train_fraction,
-    )
-    print(
-        f"Training fraction: {train_fraction:g}. "
-        f"Images: {len(train_loader.dataset):,} train, "
-        f"{len(test_loader.dataset):,} test, {len(val_loader.dataset):,} validation."
-    )
-    
+
     optimizer = torch.optim.Adam(model.parameters(), lr=hyperparameters["learning_rate"], weight_decay=hyperparameters["weight_decay"])
-    
+
     epochs = training_args["epochs"]
-    
-    train_losses, test_losses, test_accuracies = train_model(model, train_loader, val_loader, criterion, optimizer, epochs)
+    if hyperparameters["lr_schedule"] == "cosine":
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+    elif hyperparameters["lr_schedule"] == "constant":
+        scheduler = None
+    else:
+        raise ValueError("hyperparameters.lr_schedule must be 'constant' or 'cosine'.")
+
+    train_losses, test_losses, test_accuracies = train_model(model, train_loader, val_loader, criterion, optimizer, epochs, scheduler)
     
     print("Model Trained, Saving Metrics")
     
@@ -192,23 +204,55 @@ def train_experiment(experimentname, criterion, model, config, modelArchitecture
     
     save_model(model, f"{experimentname}_model", modelArchitecture, config=config, experimentName=experimentname, embeddingModel=embeddingModel)
 
+def default_tuned_params(model_name, embedding_choice, loss_choice):
+    """
+    Find the team's tuned hyperparameters for an experiment in src/artifacts/tuned_params.
+
+    Args:
+        model_name (str): "cnn_embed" or "cnn_noembed".
+        embedding_choice (str): "1" for Word2Vec or "2" for BERT.
+        loss_choice (str): "1" for cross-entropy or "2" for cosine.
+
+    Returns:
+        str | None: Path to the tuned hyperparameters file, or None for cnn_noembed, which has none
+            and uses its configuration.
+    """
+
+    file_name = TUNED_PARAMS_FILES.get((str(embedding_choice), str(loss_choice)))
+    if model_name != Models.CNN_EMBED or file_name is None:
+        print("No tuned hyperparameters for this experiment; using its configuration.", flush=True)
+        return None
+    path = Path(Paths.TUNED_PARAMS) / file_name
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing tuned hyperparameters: {path}")
+    return str(path)
+
 def apply_tuned_params(config, tuned_params):
     """
-    Override configuration values with the best hyperparameters found by src/tune.py.
+    Override configuration values with tuned hyperparameters.
 
     Args:
         config (dict): Loaded model configuration, updated in place.
-        tuned_params (str | None): Path to a <study>_optuna.json file written by src/tune.py, or None.
+        tuned_params (str | None): Path to a tuned hyperparameters JSON file, or None. Reads the team's
+            src/artifacts/tuned_params files ("params") and src/tune.py output ("best_params").
     """
-    
+
     if tuned_params is None:
         return
     with open(tuned_params) as f:
-        best_params = json.load(f)["best_params"]
+        saved = json.load(f)
+    best_params = saved["params"] if "params" in saved else saved["best_params"]
+    applied = {}
     for section, key in (("hyperparameters", "learning_rate"), ("hyperparameters", "weight_decay"),
+                         ("hyperparameters", "label_smoothing"), ("hyperparameters", "lr_schedule"),
                          ("training_args", "batch_size"), ("model", "logit_scale")):
         if key in best_params:
             config[section][key] = best_params[key]
+            applied[key] = best_params[key]
+    print(f"Using tuned hyperparameters from {tuned_params}: {applied}", flush=True)
+    ignored = set(best_params) - set(applied)
+    if ignored:
+        print(f"Warning: tuned hyperparameters not supported by training were ignored: {sorted(ignored)}", flush=True)
 
 def initializer(model_name, embedding_choice, loss_choice, tuned_params=None):
     embeddingModel = None
@@ -229,7 +273,7 @@ def initializer(model_name, embedding_choice, loss_choice, tuned_params=None):
             sys.exit(1)
         
         if str(loss_choice) == "1":
-            criterion = nn.CrossEntropyLoss()
+            criterion = nn.CrossEntropyLoss(label_smoothing=config["hyperparameters"]["label_smoothing"])
         elif str(loss_choice) == "2":
             criterion = nn.CosineEmbeddingLoss()
         else:
@@ -242,13 +286,16 @@ def initializer(model_name, embedding_choice, loss_choice, tuned_params=None):
         apply_tuned_params(config, tuned_params)
         
         model = initialize_model_noembed(config)
-        criterion = nn.CrossEntropyLoss()
+        criterion = nn.CrossEntropyLoss(label_smoothing=config["hyperparameters"]["label_smoothing"])
         
     return criterion, model, config, modelArchitecture, embeddingModel
 
 if __name__ == "__main__":
     # python -m src.train <experiment_name> <model> <embedding_choice> <loss_choice> [tuned_params.json]
+    # Without a file, uses the experiment's file in src/artifacts/tuned_params.
     if len(sys.argv) not in (5, 6):
         sys.exit(1)
     else:
-        train_experiment(sys.argv[1], *initializer(sys.argv[2], sys.argv[3], sys.argv[4]))
+        model_name, embedding_choice, loss_choice = sys.argv[2:5]
+        tuned_params = sys.argv[5] if len(sys.argv) == 6 else default_tuned_params(model_name, embedding_choice, loss_choice)
+        train_experiment(sys.argv[1], *initializer(model_name, embedding_choice, loss_choice, tuned_params))

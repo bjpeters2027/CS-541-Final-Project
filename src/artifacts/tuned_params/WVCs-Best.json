@@ -1,0 +1,12 @@
+{
+  "study_name": "W2V-Cos",
+  "trial": 14,
+  "validation_loss": 0.41358161057855436,
+  "validation_accuracy": 0.2436064152579107,
+  "params": {
+    "learning_rate": 0.003687022925830179,
+    "batch_size": 16,
+    "weight_decay": 1.1417801800323015e-06,
+    "lr_schedule": "cosine"
+  }
+}
