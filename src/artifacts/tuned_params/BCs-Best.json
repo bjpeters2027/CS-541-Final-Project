@@ -1,0 +1,12 @@
+{
+  "study_name": "BERT-Cos",
+  "trial": 1,
+  "validation_loss": 0.05050257131567134,
+  "validation_accuracy": 0.10923276983094929,
+  "params": {
+    "learning_rate": 0.0004269837263479141,
+    "batch_size": 16,
+    "weight_decay": 1.4818194224176674e-06,
+    "lr_schedule": "cosine"
+  }
+}

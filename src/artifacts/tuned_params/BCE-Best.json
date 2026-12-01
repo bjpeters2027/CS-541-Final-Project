@@ -1,0 +1,13 @@
+{
+  "study_name": "BERT-CE",
+  "trial": 11,
+  "validation_loss": 6.474779837773277,
+  "validation_accuracy": 0.17902037277850022,
+  "params": {
+    "learning_rate": 0.00017077798767607205,
+    "batch_size": 8,
+    "weight_decay": 6.135474528391832e-06,
+    "lr_schedule": "constant",
+    "label_smoothing": 0.15676520538777086
+  }
+}

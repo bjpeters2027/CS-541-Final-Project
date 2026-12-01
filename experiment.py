@@ -6,7 +6,7 @@ from src.utils.enums.model_name_enums import Models
 from src.utils.enums.path_enums import Paths
 
 from src.train import train_experiment
-from src.train import initializer
+from src.train import default_tuned_params, initializer
 from src.evalutate import evaluate
 
 if __name__ == "__main__":
@@ -34,7 +34,8 @@ if __name__ == "__main__":
                 print("1. Cross-Entropy Loss")
                 print("2. Cosine Similarity Loss")
                 loss_choice = int(input("Enter your choice (1 or 2): "))
-            train_experiment(experiment_name, *initializer(model_choice, embedding_choice, loss_choice))
+            tuned_params = default_tuned_params(model_choice, embedding_choice, loss_choice)
+            train_experiment(experiment_name, *initializer(model_choice, embedding_choice, loss_choice, tuned_params))
             
         else:
             model_path = Path(Paths.MODELS)

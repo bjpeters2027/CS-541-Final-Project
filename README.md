@@ -21,7 +21,8 @@ Default ResNet weights may download on first use; set `model.weights` to `null`
 for offline architecture tests with an untrained backbone.
 
 `initialize_model(Embedding.WORD2VEC, config)` (or `Embedding.BERT`) builds the model.
-`model(images)` returns cosine-similarity logits for cross-entropy training and
+`model(images)` returns cosine-similarity logits, multiplied by the fixed
+`model.logit_scale` from the configuration, for cross-entropy training and
 classification. `model.encode_images(images)` returns normalized projected vectors.
 The training loop uses these vectors and the corresponding label rows for
 `CosineEmbeddingLoss`, with positive-pair targets.
@@ -65,3 +66,23 @@ Train with `python experiment.py <cnn_embed|cnn_noembed> train` (or the
 `python -m src.evalutate <model_name>`. Evaluation reports seen-class accuracy
 for every model, plus unseen-class, generalized zero-shot, and AWA2/CUB/SUN
 transfer accuracy for embedding models.
+
+# Hyperparameter tuning
+
+`python -m src.tune <model> <embedding_choice> <loss_choice> <seen|zsl> <n_trials>`
+runs (or resumes) an Optuna study for one experiment. Trials train only the final
+linear layer on frozen-backbone features cached once in `data/features/`, so each
+takes seconds; they skip the training augmentation. The `seen` objective maximizes
+seen-class validation accuracy. The `zsl` objective, for embedding models, holds
+out 100 seen classes and maximizes zero-shot accuracy on them. Test partitions are
+never used.
+
+The best hyperparameters are saved to `src/artifacts/results/<study>_optuna.json`.
+Training uses the team's tuned hyperparameters automatically: each embedding
+experiment reads its file in `src/artifacts/tuned_params` (`WVCE`, `WVCs`, `BCE`,
+`BCs` for Word2Vec/BERT with cross-entropy/cosine), including label smoothing and
+a constant or cosine learning-rate schedule, and prints what it applied. To use
+another file, such as a `src.tune` result, pass it as a fifth argument:
+`python -m src.train <experiment_name> <model> <embedding_choice> <loss_choice> <file>`.
+Training stops early once validation loss has not improved for 3 epochs and keeps
+the best epoch's weights (`THRESHOLD` and `PATIENCE` in `src/train.py`).

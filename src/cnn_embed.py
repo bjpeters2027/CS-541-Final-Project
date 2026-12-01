@@ -39,10 +39,17 @@ class CNNEmbed(nn.Module):
         self,
         class_embeddings: torch.Tensor,
         weights: str | None = "IMAGENET1K_V1",
+        logit_scale: float = 1.0,
     ) -> None:
         super().__init__()
         if weights is not None and not isinstance(weights, str):
             raise TypeError("weights must be a ResNet-18 weight name or None.")
+        if not logit_scale > 0:
+            raise ValueError("logit_scale must be positive.")
+
+        # Fixed multiplier on the cosine scores. Cosines lie in [-1, 1], which keeps a
+        # cross-entropy softmax over hundreds of classes nearly uniform without it.
+        self.logit_scale = float(logit_scale)
 
         self.register_buffer("class_embeddings", normalize_embeddings(class_embeddings))
         self.backbone = FrozenResNet18(weights=weights)
@@ -66,14 +73,14 @@ class CNNEmbed(nn.Module):
             if candidates.shape[1] != self.projection.out_features:
                 raise ValueError("Candidate embeddings must match the projection dimension.")
         candidates = candidates.to(image_embeddings)
-        return F.normalize(image_embeddings, dim=1) @ candidates.T
+        return self.logit_scale * (F.normalize(image_embeddings, dim=1) @ candidates.T)
 
     def forward(
         self,
         images: torch.Tensor,
         candidate_embeddings: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Return cosine-similarity logits, not softmax probabilities."""
+        """Return scaled cosine-similarity logits, not softmax probabilities."""
         return self.score_embeddings(self.encode_images(images), candidate_embeddings)
 
 
@@ -105,4 +112,6 @@ def initialize_model(
         EMBEDDINGS_DIR / embedding_path, map_location="cpu", weights_only=True
     )
     
-    return CNNEmbed(class_embeddings, weights=model_config["weights"])
+    # Checkpoints saved before logit_scale existed used no scaling.
+    return CNNEmbed(class_embeddings, weights=model_config["weights"],
+                    logit_scale=model_config.get("logit_scale", 1.0))
