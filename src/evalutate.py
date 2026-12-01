@@ -38,12 +38,20 @@ def accuracy(model, rows, labels, batch_size, num_workers, candidate_embeddings=
 
     dataset = ArchiveBackedImageDataset(rows.assign(label=labels.astype(int)), build_transform(train=False), target_column="label")
     correct = 0
+    top5_correct = 0
+    rank_sum = 0.0
     with torch.no_grad():
         for inputs, targets in DataLoader(dataset, batch_size=batch_size, num_workers=num_workers):
             inputs = inputs.to(device)
             logits = model(inputs) if candidate_embeddings is None else model(inputs, candidate_embeddings.to(device))
+            
+            ranked = logits.argsort(dim=1, descending=True, stable=True)
+            matches = ranked.eq(targets[:, None])
+            
             correct += (logits.argmax(dim=1).cpu() == targets).sum().item()
-    return correct / len(dataset)
+            top5_correct += matches[:, :5].any(dim=1).sum().item()
+            rank_sum += (matches.long().argmax(dim=1) + 1).sum().item()
+    return correct / len(dataset), top5_correct / len(dataset), rank_sum / len(dataset)
 
 def zero_shot_accuracy(model, rows, vocabulary, archive_path, embedding, batch_size, num_workers):
     """
@@ -59,6 +67,33 @@ def zero_shot_accuracy(model, rows, vocabulary, archive_path, embedding, batch_s
     class_index = {name: index for index, name in enumerate(kept)}
     rows = rows[rows["class_name"].isin(class_index)]
     return accuracy(model, rows, rows["class_name"].map(class_index), batch_size, num_workers, candidates)
+
+def avg_embed_dist(model: CNNEmbed, rows, labels, batch_size, num_workers, candidate_embeddings=None):
+    dataset = ArchiveBackedImageDataset(rows.assign(label=labels.astype(int)), build_transform(train=False), target_column="label")
+    
+    label_embeddings = torch.nn.functional.normalize(
+        (model.class_embeddings if candidate_embeddings is None else candidate_embeddings).to(device),
+        dim=1
+    )
+    
+    dist_sum = 0.0
+    with torch.no_grad():
+        for inputs, targets in DataLoader(dataset, batch_size=batch_size, num_workers=num_workers):
+            predicted = model.encode_images(inputs.to(device))
+            expected = label_embeddings[targets.to(device)]
+            dists = torch.linalg.vector_norm(predicted - expected, dim=1)
+            dist_sum += dists.sum().item()
+            
+    return dist_sum / len(dataset)
+
+def zero_shot_avg_embed_dist(model: CNNEmbed, rows, vocabulary, archive_path, embedding, batch_size, num_workers):
+    candidates, kept = load_label_embeddings(archive_path, embedding, vocabulary)
+    class_index = {name: idx for idx, name in enumerate(kept)}
+
+    unseen = rows[rows["class_name"].isin(class_index)]
+    labels = unseen["class_name"].map(class_index)
+
+    return avg_embed_dist(model, unseen, labels, batch_size, num_workers, candidates)
 
 def evaluate(model_name, batch_size=64):
     """
@@ -85,17 +120,22 @@ def evaluate(model_name, batch_size=64):
     seen_index = {entry["wnid"]: index for index, entry in enumerate(seen_classes)}
 
     test_seen = manifest[manifest["partition"] == "test_seen"]
-    results = {"seen_accuracy": accuracy(model, test_seen, test_seen["wnid"].map(seen_index), batch_size, num_workers)}
+    acc, top5acc, rank = accuracy(model, test_seen, test_seen["wnid"].map(seen_index), batch_size, num_workers)
+    results = {"seen_accuracy": acc, "seen_accuracy_top5_inclusive": top5acc, "seen_average_class_rank": rank}
 
     if isinstance(model, CNNEmbed):
+        results["seen_average_eucildian_distance_from_label"] = avg_embed_dist(model, test_seen, test_seen["wnid"].map(seen_index), batch_size, num_workers)
+        
         archive_path = EMBEDDINGS_DIR / config["model"]["embedding_archive"]
         embedding = save[Saves.EMBEDDING]
         seen_names = [entry["class_name"] for entry in seen_classes]
         unseen_names = [entry["class_name"] for entry in load_class_split(SPLITS_DIR / "unseen_imagenet.json")]
         test_unseen = manifest[manifest["partition"] == "test_unseen"]
 
-        results["unseen_accuracy"] = zero_shot_accuracy(model, test_unseen, unseen_names, archive_path, embedding, batch_size, num_workers)
-        results["generalized_zero_shot_accuracy"] = zero_shot_accuracy(model, test_unseen, seen_names + unseen_names, archive_path, embedding, batch_size, num_workers)
+        results["unseen_accuracy"], results["unseen_accuracy_top5_inclusive"], results["unseen_average_class_rank"] = zero_shot_accuracy(model, test_unseen, unseen_names, archive_path, embedding, batch_size, num_workers)
+        results["unseen_average_eucildian_distance_from_label"] = zero_shot_avg_embed_dist(model, test_unseen, unseen_names, archive_path, embedding, batch_size, num_workers)
+        results["generalized_zero_shot_accuracy"], results["generalized_zero_shot_accuracy_top5_inclusive"], results["generalized_zero_shot_average_class_rank"] = zero_shot_accuracy(model, test_unseen, seen_names + unseen_names, archive_path, embedding, batch_size, num_workers)
+        results["generalized_zero_shot_average_eucildian_distance_from_label"] = zero_shot_avg_embed_dist(model, test_unseen, seen_names + unseen_names, archive_path, embedding, batch_size, num_workers)
 
         for domain in DOMAINS:
             domain_manifest = MANIFESTS_DIR / f"{domain}.parquet"
@@ -105,7 +145,8 @@ def evaluate(model_name, batch_size=64):
             rows = pd.read_parquet(domain_manifest)
             rows = rows[rows["is_unseen_ps"]]
             vocabulary = [entry["class_name"] for entry in load_class_split(SPLITS_DIR / f"unseen_{domain}.json")]
-            results[f"transfer_accuracy_{domain}"] = zero_shot_accuracy(model, rows, vocabulary, archive_path, embedding, batch_size, num_workers)
+            results[f"transfer_accuracy_{domain}"], results[f"transfer_accuracy_top5_inclusive_{domain}"], results[f"transfer_average_class_rank_{domain}"] = zero_shot_accuracy(model, rows, vocabulary, archive_path, embedding, batch_size, num_workers)
+            results[f"transfer_average_eucildian_distance_from_label_{domain}"] = zero_shot_avg_embed_dist(model, rows, vocabulary, archive_path, embedding, batch_size, num_workers)
 
     Path(Paths.RESULTS).mkdir(parents=True, exist_ok=True)
     with open(f"{Paths.RESULTS}/{model_name}_eval.json", 'w') as f:
