@@ -188,6 +188,8 @@ def train_experiment(experimentname, criterion, model, config, modelArchitecture
 
     epochs = training_args["epochs"]
     if hyperparameters["lr_schedule"] == "cosine":
+        # The learning rate reaches zero after cosine_epochs, so training cannot usefully continue past it.
+        epochs = min(epochs, hyperparameters["cosine_epochs"])
         scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
     elif hyperparameters["lr_schedule"] == "constant":
         scheduler = None
