@@ -30,7 +30,7 @@ device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 # Objective B holds this many seen classes out of training and scores zero-shot accuracy on them.
 ZSL_VALIDATION_CLASSES = 100
-EMBEDDINGS = {"1": Embedding.WORD2VEC, "2": Embedding.BERT}
+EMBEDDINGS = {"1": Embedding.WORD2VEC, "2": Embedding.BERT, "3": Embedding.GLOVE}
 LOSSES = {"1": "cross_entropy", "2": "cosine"}
 
 def cached_features(config):

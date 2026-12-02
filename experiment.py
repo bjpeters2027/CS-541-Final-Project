@@ -28,7 +28,8 @@ if __name__ == "__main__":
                 print("Select Embedding Model:")
                 print("1. Word2Vec")
                 print("2. BERT")
-                embedding_choice = int(input("Enter your choice (1 or 2): "))
+                print("3. GloVe")
+                embedding_choice = int(input("Enter your choice (1, 2, or 3): "))
                 
                 print("Select Loss:")
                 print("1. Cross-Entropy Loss")

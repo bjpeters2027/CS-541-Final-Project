@@ -270,8 +270,11 @@ def initializer(model_name, embedding_choice, loss_choice, tuned_params=None):
         elif str(embedding_choice) == "2":
             embeddingModel = Embedding.BERT
             model = initialize_model_embed(Embedding.BERT, config)
+        elif str(embedding_choice) == "3":
+            embeddingModel = Embedding.GLOVE
+            model = initialize_model_embed(Embedding.GLOVE, config)
         else:
-            print("Invalid embedding choice. Please select either 1 or 2.")
+            print("Invalid embedding choice. Please select 1, 2, or 3.")
             sys.exit(1)
         
         if str(loss_choice) == "1":

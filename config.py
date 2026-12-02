@@ -48,6 +48,7 @@ PS_SPLIT_FILES = ("trainvalclasses.txt", "testclasses.txt")
 RANDOM_SEED = int(os.environ.get("DATAPREP_SEED", "541"))
 
 WORD2VEC_MODEL_NAME = "word2vec-google-news-300"
+GLOVE_MODEL_NAME = "glove-wiki-gigaword-300"
 BERT_MODEL_NAME = "bert-base-uncased"
 BERT_TEMPLATE = "a photo of a {label}."
 

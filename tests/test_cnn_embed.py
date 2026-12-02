@@ -147,7 +147,7 @@ class CNNEmbedTests(unittest.TestCase):
                 initialize_model(embedding_type, config)
         config["model"]["weights"] = None
         with tempfile.TemporaryDirectory() as directory:
-            for embedding_type, dimension in ((Embedding.WORD2VEC, 300), (Embedding.BERT, 768)):
+            for embedding_type, dimension in ((Embedding.WORD2VEC, 300), (Embedding.BERT, 768), (Embedding.GLOVE, 300)):
                 path = Path(directory) / f"{embedding_type.value}.pt"
                 torch.save(torch.randn(3, dimension), path)
                 config["model"]["embedding_paths"][embedding_type.value] = str(path)

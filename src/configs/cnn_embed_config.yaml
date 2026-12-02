@@ -7,6 +7,7 @@ model:
   embedding_paths:
     Word2Vec: "seen_Word2Vec.pt"
     BERT: "seen_BERT.pt"
+    GloVe: "seen_GloVe.pt"
   embedding_archive: "label_embeddings.npz"
   # Multiplier on the cosine logits; matters for cross-entropy only. Tuned by src/tune.py.
   logit_scale: 1.0
