@@ -7,6 +7,10 @@
 % If you rely on Latex2e packages, like most moden people use this:
 \documentclass{article}
 
+\makeatletter
+\def\input@path{{provided-styles/}}
+\makeatother
+
 % use Times
 \usepackage{times}
 % For figures
@@ -29,19 +33,19 @@
 
 % Packages hyperref and algorithmic misbehave sometimes.  We can fix
 % this with the following command.
-\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\providecommand{\theHalgorithm}{\arabic{algorithm}}
 
 \usepackage[accepted]{cs541}
 
 
 % The \icmltitle you define below is probably too long as a header.
 % Therefore, a short form for the running title is supplied here:
-\icmltitlerunning{Title of My Paper}
+\icmltitlerunning{Zero-Shot Image Classification via Modern Word Embeddings}
 
 \begin{document} 
 
 \twocolumn[
-\icmltitle{Title of My Paper}
+\icmltitle{Zero-Shot Image Classification via Modern Word Embeddings}
 
 % It is OKAY to include author information, even for blind
 % submissions: the style file will automatically remove it for you
@@ -59,13 +63,16 @@
 \icmlsetsymbol{equal}{*}
 
 \begin{icmlauthorlist}
-\icmlauthor{Aeiau Zzzz}{wpi}
-\icmlauthor{Bauiu C.~Yyyy}{wpi}
+\icmlauthor{Samuel Goldsmith}{wpi}
+\icmlauthor{Brendon Peters}{wpi}
+\icmlauthor{Tyler Garofalo}{wpi}
 \end{icmlauthorlist}
 
 \icmlaffiliation{wpi}{Worcester Polytechnic Institute}
 
-\icmlcorrespondingauthor{Cieua Vvvvv}{c.vvvvv@wpi.edu}
+\icmlcorrespondingauthor{Samuel Goldsmith}{srgoldsmith@wpi.edu}
+\icmlcorrespondingauthor{Brendon Peters}{bjpeters@wpi.edu}
+\icmlcorrespondingauthor{Tyler Garofalo}{trgarofalo@wpi.edu}
 
 % You may provide any keywords that you 
 % find helpful for describing your paper; these are used to populate 
@@ -103,9 +110,52 @@ be left for Section \ref{sec:proposed_method}).
 Describe clearly and concisely what your paper {\bf uniquely} contributes to the research community, i.e., that has never been done before.
 
 \section{Related Work}
-Describe previous approaches (in somewhat greater detail than the introduction) to tackling the problem. Pick any citation style you prefer and use it
-consistently (here's a random citation \cite{mitchell80}). Explain how previous work may be lacking in certain ways, and use your critical review
-of prior work to further motivate your research.
+
+\subsection{The Limits of Fixed-Label Classification}
+
+An image classifier at its root takes in an image and outputs one of $N$ classes it was trained on using an $N$-way softmax. This, trivially, completely blocks the model from predicting classes outside of its training scope. It also treats classes as unrelated, so learned knowledge cannot be transferred outside of its domain (Frome et al., 2013). If one wanted a classification space of $N$ classes, training would need a sufficient number of examples for each class, which creates another bottleneck as data becomes harder to collect when $N$ increases. Rare concepts are hit the hardest, since they may only have a handful of labeled images available.
+
+The method of zero-shot learning (ZSL) aims to solve this by using disjoint training and test classes. A ZSL model should be able to infer classes outside of its training set by using side information to link them (Li, H.T., 2022). A stricter and more realistic version of this is generalized zero-shot learning (GZSL), where the model must choose between both the seen and unseen classes at test time instead of only the unseen ones (Xian et al., 2017). This matters because a model that is biased toward the classes it was trained on can look strong in the plain ZSL setting and fall apart in the generalized one.
+
+Early ZSL work relied on hand-built side information. Lampert et al.\ (2009) described each class with a vector of attributes, such as whether an animal has stripes or lives in water, and Palatucci et al.\ (2009) used similar semantic codes. These methods work, but every new class requires someone to annotate it, which brings back the same scaling problem ZSL was meant to avoid. The alternative is to learn the side information automatically from text, by embedding the class labels in a semantic space and placing images in that same space.
+
+\subsection{Word Embeddings as a Label Space}
+
+Word embeddings allow semantic meaning comparison; words like \emph{pear} and \emph{apple} will be nearby in the space, permitting direct evaluation. This works because words that show up in similar contexts end up with similar vectors. Word2vec learns these vectors by predicting the words surrounding a given word (Mikolov et al., 2013), GloVe fits them to how often words co-occur across a whole corpus (Pennington et al., 2014), and FastText adds pieces of words so that rare or unseen terms can still be embedded (Bojanowski et al., 2017). By placing images in the space, comparisons can be multimodal: an image is classified by finding the label vector closest to it.
+
+These classic embedders share a weakness, which is that every word gets exactly one vector no matter how it is used. A label like ``crane'' has to represent both the bird and the construction machine, and ``boxer'' has to cover both a dog breed and an athlete. Radford et al.\ (2021) ran into exactly these collisions in the ImageNet and Oxford Pets class names. Newer embedding models are contextual and trained on far larger corpora, and many can embed a full phrase such as ``a photo of a crane, a type of bird'' rather than a single word. By using newer embedders that have more refined spaces and can handle context, the generalization of the space can likely be improved.
+
+\subsection{Mapping Images into the Embedding Space}
+
+The idea of a shared image and label space predates DeViSE. WSABIE learned a linear map from image features into a space shared with label vectors (Weston et al., 2010), but its label vectors were learned only from the training labels, so it had no way to reach new classes. Socher et al.\ (2013) used pretrained word vectors instead, mapping images onto them with a mean-squared error loss. Their setup was small, with 8 seen classes and 2 unseen ones, and it needed a separate outlier detector to decide whether an image belonged to a seen class at all.
+
+In 2013 the DeViSE paper scaled this up using word2vec as the text embedder (Frome et al., 2013). The text side was a skip-gram model trained on 5.7 million Wikipedia documents, producing frozen 500- or 1,000-dimensional vectors for a vocabulary of about 155,000 terms. The image side was an ImageNet-trained convolutional network with its softmax layer removed, followed by a linear projection from its 4,096-dimensional output into the word space. The model was trained with a hinge rank loss that pushes the correct label's similarity above that of incorrect labels. The authors found that an $L_2$ loss, like the one Socher et al.\ used, gave about half the accuracy, since picking the nearest label is fundamentally a ranking problem.
+
+DeViSE nearly matched a standard softmax classifier on the 1,000 ImageNet classes it was trained on (54.9\% versus 55.6\% top-1) while making mistakes that were semantically closer to the right answer. Swapping the word vectors for random ones hurt performance, showing the gains came from the structure of the embedding space rather than the architecture. On unseen classes, DeViSE reached 6.0\% top-1 accuracy across 1,589 labels close to the training set in the ImageNet hierarchy, but only 0.8\% across all of the roughly 21,000 ImageNet labels. When the 1,000 training labels were also allowed as answers, accuracy on unseen classes dropped further, showing the model had a bias toward the classes it had seen.
+
+Shortly after, Norouzi et al.\ (2014) proposed ConSE, which needs no new training at all. ConSE takes an existing classifier's top predictions and embeds the image as an average of those labels' word vectors, weighted by the classifier's confidence. Despite its simplicity, it outperformed DeViSE on ImageNet zero-shot learning. Since it is cheap to run with any embedding model, it serves as a natural baseline for our work.
+
+\subsection{Evaluating Zero-Shot Models}
+
+Comparing these results is harder than it looks, because early ZSL papers did not share an evaluation protocol. Xian et al.\ (2017) showed that in the standard split of the Animals with Attributes dataset, 6 of the 10 supposedly unseen test classes were part of ImageNet's 1,000 classes. Any model built on an ImageNet-pretrained backbone had therefore already been trained on them. When Xian et al.\ built new splits with no overlap, reported accuracies dropped, showing the leakage had inflated earlier results. They also argued that hyperparameters should be tuned on a set of validation classes kept separate from both the training and test classes.
+
+For the generalized setting, Xian et al.\ score models with the harmonic mean of seen-class and unseen-class accuracy rather than a simple average. A simple average lets high accuracy on seen classes hide poor accuracy on unseen ones, while the harmonic mean stays low unless both are good. Under this metric, ranking-based methods such as DeViSE held up well. This matters directly for our project: since our image backbone is pretrained on ImageNet, our unseen test classes have to come from outside those 1,000 classes for the results to mean anything.
+
+A second issue comes from nearest-neighbor search in high-dimensional spaces. Dinu et al.\ (2015) showed that when images are mapped into a word space, a few label vectors become ``hubs'' that sit near a large share of the mapped images, pushing the correct labels further down the ranking. Hubness is a known property of high-dimensional data (Radovanovi\'{c} et al., 2010), and it should grow worse as the number of candidate labels increases. Dinu et al.\ reduced it by adjusting similarity scores after the mapping, based on how close each label is to many images at once. Since we plan to test how performance scales with vocabulary size, hubness is a likely confounder that we will need to measure.
+
+\subsection{Contrastive Vision-Language Models}
+
+The current state of the art takes a different route. CLIP trains an image encoder and a text encoder together from scratch on 400 million image-text pairs collected from the internet (Radford et al., 2021). Within each batch, the model learns which caption belongs to which image, a contrastive objective the authors found about four times more efficient than predicting the words of the caption. At test time, the class names are passed through the text encoder and the image is assigned to the closest one, which is the same nearest-label lookup DeViSE used. With this setup CLIP reaches 76.2\% zero-shot top-1 accuracy on ImageNet, matching the original ResNet-50 without using any of its 1.28 million labeled training images.
+
+CLIP also shows that how a label is phrased matters. Wrapping class names in the template ``A photo of a \{label\}.'' improved ImageNet accuracy by 1.3\%, and averaging the embeddings of 80 different prompts added another 3.5\%. It is worth noting that CLIP uses ``zero-shot'' to mean transfer to unseen datasets rather than unseen categories. Many ImageNet classes almost certainly appear somewhere in its training pairs, so its numbers are not directly comparable to classic ZSL results.
+
+LiT takes a middle path by keeping a pretrained image encoder frozen and training only the text encoder to match it (Zhai et al., 2022). The authors found that a locked image model paired with a trainable text model worked best among the configurations they tried. This reached 84.5\% zero-shot accuracy on ImageNet, and models trained on 24 million public image-text pairs matched earlier models trained on 400 million. Our design is roughly the reverse of LiT, since we freeze the text side and train the image side, which LiT's results suggest may be the harder direction.
+
+\subsection{Our Contribution}
+
+DeViSE and ConSE show that a frozen text embedding space can support zero-shot image classification, but they were only tested with 2013-era word vectors and their unseen-class accuracy was low. CLIP and LiT reach much higher accuracy, but only by training at least one encoder on tens to hundreds of millions of image-text pairs, which is far beyond the resources of this project. What remains unclear is how much of that gap comes from the quality of the label embedding space alone.
+
+Our project addresses this by revisiting the DeViSE approach with modern embedding models while keeping the image backbone, loss, and training data fixed. We will evaluate under the protocol of Xian et al., drawing unseen classes from outside ImageNet's 1,000 training classes and reporting seen, unseen, and harmonic-mean accuracy. We will also measure how accuracy and hubness change as the candidate vocabulary grows, and compare against ConSE as a training-free baseline. Whether or not modern embeddings close part of the gap, the result will show how far a better text space can carry a model trained only on ImageNet-scale labeled data.
 
 \section{Proposed Method}
 \label{sec:proposed_method}
@@ -124,8 +174,9 @@ Describe limitations of your work as well as further-ranging implications (e.g.,
 \section{Conclusions and Future Work}
 Briefly summarize the key findings your paper and point out interesting directions for future inquiry.
 
-\bibliography{paper}
-\bibliographystyle{cs541}
+% Enable after adding BibTeX entries and replacing plain-text citations with \cite commands.
+%\bibliography{provided-styles/paper}
+%\bibliographystyle{provided-styles/cs541}
 
 \end{document} 
 
