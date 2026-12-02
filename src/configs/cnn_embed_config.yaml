@@ -22,3 +22,6 @@ training_args:
 
 hyperparameters:
   learning_rate: 0.0001
+  weight_decay: 0.0
+  lr_schedule: "constant"
+  label_smoothing: 0.0

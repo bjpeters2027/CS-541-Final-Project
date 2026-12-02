@@ -31,7 +31,6 @@ tensorboard
 remotezip>=0.12.6
 huggingface_hub
 requests
-pyarrow
 kagglehub
 kaggle
 six

@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 import argparse
 import random
+import math
 
 import pandas as pd
 import numpy as np
@@ -24,6 +25,41 @@ from src.utils.load_model import save_model
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
+def initialize_criterion(loss_choice, hyperparameters):
+    smoothing = hyperparameters.get("label_smoothing", 0.0)
+    if not isinstance(smoothing, (int, float)) or isinstance(smoothing, bool) or not 0 <= smoothing <= 1:
+        raise ValueError("label_smoothing must be between 0 and 1.")
+    if str(loss_choice) == "1":
+        return nn.CrossEntropyLoss(label_smoothing=smoothing)
+    if str(loss_choice) == "2":
+        if smoothing != 0:
+            raise ValueError("label_smoothing is supported only with cross-entropy loss.")
+        return nn.CosineEmbeddingLoss()
+    raise ValueError("Loss choice must be '1' or '2'.")
+
+
+def initialize_optimizer(model, hyperparameters, epochs):
+    weight_decay = hyperparameters.get("weight_decay", 0.0)
+    if (
+        not isinstance(weight_decay, (int, float)) or isinstance(weight_decay, bool)
+        or not math.isfinite(weight_decay) or weight_decay < 0
+    ):
+        raise ValueError("weight_decay must be finite and nonnegative.")
+    schedule = hyperparameters.get("lr_schedule", "constant")
+    if schedule not in ("constant", "cosine"):
+        raise ValueError("lr_schedule must be 'constant' or 'cosine'.")
+    if epochs < 1:
+        raise ValueError("epochs must be positive.")
+    optimizer = torch.optim.Adam(
+        model.parameters(), lr=hyperparameters["learning_rate"], weight_decay=weight_decay
+    )
+    scheduler = (
+        torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
+        if schedule == "cosine" else None
+    )
+    return optimizer, scheduler
+
+
 def forward_and_loss(model, inputs, labels, criterion):
     if isinstance(model, CNNEmbed) and isinstance(criterion, nn.CosineEmbeddingLoss):
         embeddings = model.encode_images(inputs)
@@ -44,6 +80,12 @@ def test_model(model, test_data, criterion):
         criterion (_type_): _description_
     """
     
+    # Keep validation/test loss comparable across label-smoothing trials.
+    if isinstance(criterion, nn.CrossEntropyLoss) and criterion.label_smoothing != 0:
+        criterion = nn.CrossEntropyLoss(
+            weight=criterion.weight, ignore_index=criterion.ignore_index,
+            reduction=criterion.reduction,
+        )
     running_test_loss = 0
     correct = 0
     total = 0
@@ -66,7 +108,7 @@ def test_model(model, test_data, criterion):
     
     return test_loss, test_accuracy
 
-def train_model(model, train_data, val_data, criterion, optimizer, epochs):
+def train_model(model, train_data, val_data, criterion, optimizer, epochs, *, scheduler=None):
     """
     Train the given model using the provided data loader, loss criterion, and optimizer for a speecified number of epochs.
 
@@ -77,6 +119,7 @@ def train_model(model, train_data, val_data, criterion, optimizer, epochs):
         criterion (nn.Module): The loss function used compute the loss
         optimizer (torch.optim.Optimizer): The optimizer used to update the model's parameters
         epochs (int): The number of epochs we will train over
+        scheduler: Optional learning-rate scheduler, stepped after each epoch.
     """
     
     train_losses = []
@@ -106,6 +149,8 @@ def train_model(model, train_data, val_data, criterion, optimizer, epochs):
                 
         val_losses.append(val_loss)
         val_accuracies.append(val_accuracy)
+        if scheduler is not None:
+            scheduler.step()
                 
         print(f"Epoch [{epoch+1}/{epochs}], Training Loss: {train_losses[-1]:.4f}, Validation Loss: {val_loss:.4f}, Validation Accuracy: {val_accuracy:.4f}")
     
@@ -154,9 +199,11 @@ def train_experiment(experimentname, criterion, model, config, modelArchitecture
     )
     
     try:
-        optimizer = torch.optim.Adam(model.parameters(), lr=hyperparameters["learning_rate"])
         epochs = training_args["epochs"]
-        train_losses, val_losses, val_accuracies = train_model(model, train_loader, val_loader, criterion, optimizer, epochs)
+        optimizer, scheduler = initialize_optimizer(model, hyperparameters, epochs)
+        train_losses, val_losses, val_accuracies = train_model(
+            model, train_loader, val_loader, criterion, optimizer, epochs, scheduler=scheduler
+        )
         test_loss, test_accuracy = test_model(model, test_loader, criterion)
     finally:
         close_loaders(train_loader, test_loader, val_loader)
@@ -188,18 +235,12 @@ def initializer(model_name, embedding_choice=None, loss_choice=None, config_path
             print("Invalid embedding choice. Please select either 1 or 2.")
             sys.exit(1)
         
-        if str(loss_choice) == "1":
-            criterion = nn.CrossEntropyLoss()
-        elif str(loss_choice) == "2":
-            criterion = nn.CosineEmbeddingLoss()
-        else:
-            print("Invalid loss choice. Please select either 1 or 2.")
-            sys.exit(1)
+        criterion = initialize_criterion(loss_choice, config.get("hyperparameters", {}))
     
     else:
         modelArchitecture = Models.CNN_NOEMBED
         model = initialize_model_noembed(config)
-        criterion = nn.CrossEntropyLoss()
+        criterion = initialize_criterion("1", config.get("hyperparameters", {}))
         
     return criterion, model, config, modelArchitecture, embeddingModel
 

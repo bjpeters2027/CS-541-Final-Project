@@ -123,3 +123,42 @@ Run model, loader, and tuning tests (synthetic images; no model downloads):
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests
 ```
+
+## Train all five winners in tmux (Linux)
+
+The launcher validates all configurations before creating sessions, then trains
+the baseline and Word2Vec/BERT with cross-entropy/cosine loss in five separate
+tmux sessions. A shared file lock permits only one training job at a time;
+queue order is not guaranteed. Existing jobs started outside this launcher do
+not honor the lock. Do not launch while another job is using the same GPU.
+
+```bash
+# Validate inputs and preview commands without starting training.
+.venv/bin/python scripts/train_models_tmux.py --dry-run
+
+# Create the five sessions with uniquely named checkpoints, metrics, and logs.
+.venv/bin/python scripts/train_models_tmux.py --prefix final-models
+
+tmux list-sessions
+tmux attach -t final-models-baseline
+# Detach without stopping the job: Ctrl+B, then D.
+```
+
+Defaults require `data/tuning/baseline/best_config.yaml` and one
+`best_config.yaml` in each of `word2vec_cross_entropy`, `word2vec_cosine`,
+`bert_cross_entropy`, and `bert_cosine` under
+`data/tuning/embeddings-covered-accuracy`. Missing winners stop the launcher
+before any sessions are created; there is no fallback to untuned configurations.
+Override `--baseline-config` and `--embedding-dir` for other studies. Invoke the
+script with `.venv312/bin/python` instead if that is your training environment.
+If the baseline and embedding vocabularies differ, the launcher warns that
+their accuracies are not directly comparable; it never filters classes silently.
+
+Logs are saved under `logs/training/<prefix>/` (override with `--log-dir`).
+Checkpoints and metrics use `<prefix>_<model>_model.pt` and
+`<prefix>_<model>_metrics.json` under `src/artifacts/models` and
+`src/artifacts/results`. Existing sessions or outputs are not overwritten.
+Each job retrains its winner and evaluates final test data once. Completed or
+failed panes remain available for inspection; the log records the exit status.
+Use a new prefix for another run. Tmux survives terminal disconnection, not
+computer shutdown or sleep.

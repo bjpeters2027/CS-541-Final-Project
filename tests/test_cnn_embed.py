@@ -1,17 +1,111 @@
 import copy
+import importlib
+import json
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
 import torch
+import numpy as np
 from torch import nn
 import yaml
 
-from src.cnn_embed import CNNEmbed, initialize_model
+from src.cnn_embed import CNNEmbed, initialize_model, load_class_embeddings
 from src.train import forward_and_loss, initializer, test_model as evaluate_model
 from src.utils.enums.embedding_enums import Embedding
 from src.utils.enums.model_name_enums import Models
+
+
+class LabelEmbeddingPreparationTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.script = importlib.import_module("scripts.06_build_label_embeddings")
+
+    def test_all_splits_keep_labels_and_synonyms(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "seen.json").write_text(json.dumps({"classes": [
+                {"class_name": "hoopskirt", "synonyms": "crinoline, skirt"},
+            ]}))
+            (root / "unseen_imagenet.json").write_text(json.dumps([
+                {"class_name": "hoopskirt"},
+                {"class_name": "kuvasz", "synonyms": ""},
+            ]))
+            (root / "unseen_cub.json").write_text(json.dumps([
+                {"class_name": "Sayornis"},
+            ]))
+            with patch.object(self.script, "SPLITS_DIR", root):
+                labels = self.script.load_all_labels()
+            self.assertEqual(labels, {
+                "Sayornis": [], "hoopskirt": ["crinoline", "skirt"], "kuvasz": [],
+            })
+
+    def test_word2vec_uses_case_synonyms_and_descriptions_without_random_fallback(self) -> None:
+        import gensim.downloader
+
+        model = {
+            "Camel": np.array([1., 0.]),
+            "red": np.array([0., 2.]),
+            "fox": np.array([2., 0.]),
+            "crinoline": np.array([3., 1.]),
+            "ground": np.array([4., 2.]),
+            "Hungarian": np.array([5., 3.]),
+            "tyrant": np.array([6., 4.]),
+        }
+        labels = {
+            "camel": [], "red-fox": [], "hoopskirt": ["crinoline"],
+            "coucal": [], "kuvasz": [], "Sayornis": [], "unresolvable": [],
+        }
+        output = StringIO()
+        with (
+            patch.object(gensim.downloader, "load", return_value=model),
+            redirect_stdout(output),
+        ):
+            vectors = self.script.build_word2vec_embeddings(labels)
+        for label, expected in (
+            ("camel", model["Camel"]), ("red-fox", np.array([1., 1.])),
+            ("hoopskirt", model["crinoline"]), ("coucal", model["ground"]),
+            ("kuvasz", model["Hungarian"]), ("Sayornis", model["tyrant"]),
+        ):
+            np.testing.assert_array_equal(vectors[label], expected)
+        self.assertNotIn("unresolvable", vectors)
+        self.assertIn("word2vec OOV (1): ['unresolvable']", output.getvalue())
+
+    def test_archive_keeps_seen_and_unseen_labels_and_bert_uses_original_names(self) -> None:
+        import gensim.downloader
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "seen.json").write_text(json.dumps({"classes": [
+                {"class_name": "hoopskirt", "synonyms": "crinoline"},
+            ]}))
+            (root / "unseen_cub.json").write_text(json.dumps([
+                {"class_name": "Sayornis"},
+            ]))
+            labels = ["Sayornis", "hoopskirt"]
+            bert = {label: np.array([1., 2., 3.]) for label in labels}
+            with (
+                patch.object(self.script, "SPLITS_DIR", root),
+                patch.object(self.script, "EMBEDDINGS_DIR", root),
+                patch.object(gensim.downloader, "load", return_value={
+                    "crinoline": np.array([1., 0.]),
+                    "tyrant": np.array([0., 1.]),
+                }),
+                patch.object(self.script, "build_bert_embeddings", return_value=bert) as build_bert,
+                redirect_stdout(StringIO()),
+            ):
+                self.script.main()
+            build_bert.assert_called_once_with(labels)
+            with np.load(root / "label_embeddings.npz", allow_pickle=True) as archive:
+                self.assertEqual(archive["labels"].tolist(), labels)
+                np.testing.assert_array_equal(
+                    archive["word2vec"].astype(float), [[0., 1.], [1., 0.]]
+                )
+                np.testing.assert_array_equal(
+                    archive["bert"].astype(float), [bert[label] for label in labels]
+                )
 
 
 class CNNEmbedTests(unittest.TestCase):
@@ -162,6 +256,76 @@ class CNNEmbedTests(unittest.TestCase):
         config["model"]["backbone"] = "resnet50"
         with self.assertRaises(ValueError):
             initialize_model(Embedding.WORD2VEC, config)
+
+    def test_archive_loader_preserves_split_order_and_supports_preparation_arrays(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive_path = root / "label_embeddings.npz"
+            split_path = root / "seen.json"
+            split_path.write_text(json.dumps({"classes": [
+                {"wnid": "n2", "class_name": "blue"},
+                {"wnid": "n1", "class_name": "red"},
+            ]}))
+            red, blue = np.array([3., 0., 0.]), np.array([0., 2., 0.])
+            word2vec = np.empty(3, dtype=object)
+            word2vec[:] = [red, blue, None]
+            np.savez(
+                archive_path, labels=np.array(["red", "blue", "unseen"], dtype=object),
+                word2vec=word2vec, bert=np.array([red, blue, red], dtype=object),
+            )
+            config = {
+                "model": {
+                    "backbone": "resnet18", "weights": None,
+                    "embedding_archive": "label_embeddings.npz",
+                    "embedding_paths": {"Word2Vec": "", "BERT": ""},
+                },
+                "data": {"seen_classes": "seen.json"},
+            }
+            with (
+                patch("src.cnn_embed.EMBEDDINGS_DIR", root),
+                patch("src.cnn_embed.SPLITS_DIR", root),
+            ):
+                for embedding in Embedding:
+                    with self.subTest(embedding=embedding):
+                        tensor = load_class_embeddings(embedding, config)
+                        torch.testing.assert_close(tensor, torch.tensor([[0., 2., 0.], [3., 0., 0.]]))
+                        model = initialize_model(embedding, config)
+                        torch.testing.assert_close(
+                            model.class_embeddings, torch.tensor([[0., 1., 0.], [1., 0., 0.]])
+                        )
+                        self.assertEqual(model(torch.randn(1, 3, 64, 64)).shape, (1, 2))
+                # An explicit tensor overrides the archive's label order.
+                explicit = root / "explicit.pt"
+                torch.save(torch.ones(2, 4), explicit)
+                config["model"]["embedding_paths"]["Word2Vec"] = str(explicit)
+                self.assertEqual(load_class_embeddings("Word2Vec", config).shape, (2, 4))
+                config["model"]["embedding_paths"]["Word2Vec"] = str(root / "missing.pt")
+                with self.assertRaises(FileNotFoundError):
+                    load_class_embeddings("Word2Vec", config)
+
+    def test_archive_rejects_missing_oov_and_malformed_vectors(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive_path, split_path = root / "labels.npz", root / "seen.json"
+            split_path.write_text(json.dumps([{"wnid": "n1", "class_name": "red"}]))
+            config = {
+                "model": {"embedding_archive": str(archive_path)},
+                "data": {"seen_classes": str(split_path)},
+            }
+            for labels, vectors, message in (
+                (["blue"], np.ones((1, 3)), "Missing Word2Vec"),
+                (["red"], np.array([None], dtype=object), "Missing Word2Vec"),
+                (["red", "red"], np.ones((2, 3)), "unique"),
+                (["red"], np.ones((2, 3)), "one vector per label"),
+                (["red"], np.array([["invalid"]], dtype=object), "Invalid Word2Vec"),
+            ):
+                with self.subTest(message=message):
+                    np.savez(archive_path, labels=np.array(labels), word2vec=vectors)
+                    with self.assertRaisesRegex(ValueError, message):
+                        load_class_embeddings("Word2Vec", config)
+            archive_path.unlink()
+            with self.assertRaisesRegex(FileNotFoundError, "06_build_label_embeddings"):
+                load_class_embeddings("Word2Vec", config)
 
     def test_cli_string_choices_select_both_losses(self) -> None:
         for embedding_choice, embedding_type in (("1", Embedding.WORD2VEC), ("2", Embedding.BERT)):

@@ -212,6 +212,7 @@ raw/
 src/artifacts/smoke/
 src/artifacts/results/
 src/artifacts/models/*.pt
+logs/training/
 
 # Ruff stuff:
 .ruff_cache/

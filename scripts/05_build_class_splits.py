@@ -34,9 +34,12 @@ def build_imagenet_splits(k: int, seed: int) -> tuple[list[dict], list[dict]]:
     rng = random.Random(seed)
     rng.shuffle(wnids)
 
-    name_by_wnid = dict(zip(classes["wnid"], classes["class_name"]))
-    seen = [{"wnid": w, "class_name": name_by_wnid[w]} for w in sorted(wnids[:k])]
-    unseen = [{"wnid": w, "class_name": name_by_wnid[w]} for w in sorted(wnids[k:])]
+    columns = ["wnid", "class_name"]
+    if "synonyms" in classes:
+        columns.append("synonyms")
+    class_by_wnid = {entry["wnid"]: entry for entry in classes[columns].to_dict("records")}
+    seen = [class_by_wnid[w] for w in sorted(wnids[:k])]
+    unseen = [class_by_wnid[w] for w in sorted(wnids[k:])]
     return seen, unseen
 
 

@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from contextlib import redirect_stdout
+import zipfile
 
 import pandas as pd
 
@@ -14,6 +15,7 @@ from dataprep.class_splits import assert_disjoint
 
 
 build_splits = importlib.import_module("scripts.05_build_class_splits")
+build_manifest = importlib.import_module("scripts.02_build_imagenet_manifest")
 validate_dataprep = importlib.import_module("scripts.07_validate_dataprep")
 
 
@@ -81,6 +83,33 @@ class SplitScriptTests(unittest.TestCase):
     def write_splits(self, seen, unseen):
         (self.splits / "seen.json").write_text(json.dumps({"classes": seen}))
         (self.splits / "unseen_imagenet.json").write_text(json.dumps(unseen))
+
+    def test_manifest_and_both_splits_carry_imagenet_synonyms(self):
+        archive_path = self.root / "imagenet.zip"
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr(
+                build_manifest.SYNSET_MAPPING_NAME,
+                "n1 hoopskirt, crinoline\nn2 kuvasz, Hungarian sheepdog\n",
+            )
+            archive.writestr(build_manifest.VAL_SOLUTION_NAME, "ImageId,PredictionString\n")
+            for wnid in ("n1", "n2"):
+                archive.writestr(f"{build_manifest.TRAIN_PREFIX}{wnid}/image.JPEG", b"")
+        with (
+            patch.object(build_manifest, "find_archive", return_value=archive_path),
+            patch.object(build_manifest, "MANIFESTS_DIR", self.manifests),
+            patch.object(build_splits, "MANIFESTS_DIR", self.manifests),
+            redirect_stdout(StringIO()),
+        ):
+            build_manifest.main()
+            seen, unseen = build_splits.build_imagenet_splits(k=1, seed=541)
+        classes = pd.read_parquet(self.manifests / "imagenet_classes.parquet")
+        self.assertEqual(classes["synonyms"].tolist(), ["crinoline", "Hungarian sheepdog"])
+        manifest = pd.read_parquet(self.manifests / "imagenet.parquet")
+        self.assertEqual(manifest["synonyms"].tolist(), classes["synonyms"].tolist())
+        self.assertEqual(sorted(seen + unseen, key=lambda entry: entry["wnid"]), [
+            {"wnid": "n1", "class_name": "hoopskirt", "synonyms": "crinoline"},
+            {"wnid": "n2", "class_name": "kuvasz", "synonyms": "Hungarian sheepdog"},
+        ])
 
     def test_generation_and_validation_accept_homonyms_and_preserve_selection(self):
         classes = pd.DataFrame({

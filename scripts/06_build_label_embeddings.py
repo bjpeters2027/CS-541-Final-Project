@@ -1,10 +1,11 @@
 """Build frozen Word2Vec + BERT embeddings for every class label across all splits.
 
-Per Methods.md, both embedding models stay frozen for the rest of the project,
-so this is the only place either one is ever loaded -- training code just
-reads the resulting lookup table (embeddings/label_embeddings.npz).
+Both embedding models stay frozen for the rest of the project. Training loads
+the resulting label_embeddings.npz lookup table and orders its vectors to match
+data.seen_classes; no manual .pt conversion is needed.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -16,25 +17,62 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import BERT_MODEL_NAME, BERT_TEMPLATE, EMBEDDINGS_DIR, SPLITS_DIR, WORD2VEC_MODEL_NAME
 
 
-def load_all_labels() -> list[str]:
-    labels: set[str] = set()
-    for path in SPLITS_DIR.glob("*.json"):
+WORD2VEC_TEXT_OVERRIDES = {
+    "coucal": "ground cuckoo",
+    "jacamar": "iridescent tropical bird",
+    "kuvasz": "Hungarian sheepdog",
+    "EntleBucher": "Swiss cattle dog",
+    "cuirass": "steel body armor",
+    "pickelhaube": "spiked helmet",
+    "agaric": "gilled mushroom",
+    "gyromitra": "false morel",
+    "limpkin": "wading bird",
+    "dowitcher": "long-billed shorebird",
+    "groenendael": "Belgian sheepdog",
+    "Sayornis": "tyrant flycatcher",
+}
+
+
+def load_all_labels() -> dict[str, list[str]]:
+    """Collect every split's labels and alternative ImageNet names."""
+    labels: dict[str, list[str]] = {}
+    for path in sorted(SPLITS_DIR.glob("*.json")):
         data = json.loads(path.read_text())
         classes = data["classes"] if isinstance(data, dict) and "classes" in data else data
         for c in classes:
-            labels.add(c["class_name"])
-    return sorted(labels)
+            alternatives = labels.setdefault(c["class_name"], [])
+            for synonym in (c.get("synonyms") or "").split(","):
+                synonym = synonym.strip()
+                if synonym and synonym not in alternatives:
+                    alternatives.append(synonym)
+    return dict(sorted(labels.items()))
 
 
-def build_word2vec_embeddings(labels: list[str]) -> dict[str, np.ndarray]:
+def word2vec_vectors(model, name: str) -> list[np.ndarray]:
+    # GoogleNews vectors are case-sensitive.
+    vectors = []
+    for word in re.findall(r"[A-Za-z0-9]+", name):
+        for form in (word, word.lower(), word.capitalize()):
+            if form in model:
+                vectors.append(model[form])
+                break
+    return vectors
+
+
+def build_word2vec_embeddings(labels: dict[str, list[str]]) -> dict[str, np.ndarray]:
     import gensim.downloader as gensim_api
 
     model = gensim_api.load(WORD2VEC_MODEL_NAME)
     embeddings: dict[str, np.ndarray] = {}
     oov = []
-    for label in labels:
-        words = [w.lower() for w in label.replace(",", " ").split() if w]
-        vectors = [model[w] for w in words if w in model]
+    for label, synonyms in labels.items():
+        names = [label, *synonyms]
+        if label in WORD2VEC_TEXT_OVERRIDES:
+            names.append(WORD2VEC_TEXT_OVERRIDES[label])
+        for name in names:
+            vectors = word2vec_vectors(model, name)
+            if vectors:
+                break
         if not vectors:
             oov.append(label)
             continue
@@ -65,11 +103,12 @@ def build_bert_embeddings(labels: list[str]) -> dict[str, np.ndarray]:
 
 
 def main() -> None:
-    labels = load_all_labels()
-    if not labels:
+    synonyms = load_all_labels()
+    if not synonyms:
         raise RuntimeError(f"No labels found in {SPLITS_DIR}. Run scripts/05 first.")
+    labels = list(synonyms)
 
-    word2vec = build_word2vec_embeddings(labels)
+    word2vec = build_word2vec_embeddings(synonyms)
     bert = build_bert_embeddings(labels)
 
     missing_bert = [l for l in labels if l not in bert]
