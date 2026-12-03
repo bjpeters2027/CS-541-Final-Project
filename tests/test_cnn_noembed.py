@@ -96,7 +96,7 @@ class CNNNoEmbedTests(unittest.TestCase):
         # Exercise the actual factory without downloading pretrained weights.
         config["model"]["weights"] = None
         model = initialize_model(config)
-        self.assertEqual(model.classifier.out_features, 800)
+        self.assertEqual(model.classifier.out_features, 750)
         self.assertEqual(model.classifier.in_features, 512)
 
     def test_invalid_configuration_fails_explicitly(self) -> None:

@@ -4,7 +4,7 @@ model:
   backbone: "resnet18"
   weights: "IMAGENET1K_V1"
   # Seen ImageNet classes chosen by scripts/01_fetch_imagenet.py.
-  num_classes: 800
+  num_classes: 750
 
 data:
   manifest: "imagenet.parquet"

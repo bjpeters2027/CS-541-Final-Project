@@ -1,9 +1,41 @@
 # Turing setup
 
-This folder is a snapshot of the repository, with the original source files,
-comments, configurations, and training scripts unchanged. It contains the four
-completed image archives, class splits, proposed split lists, label embeddings,
-and the portable pretrained ResNet-18 checkpoint.
+## Upgrade to 750 seen classes and 100 training images per class
+
+The bundled archives and embeddings described below are the older 800-class
+subset. The updated baseline configuration expects 750 classes; rebuild the
+ImageNet artifacts before training with this configuration.
+
+After setting up the environment in section 2, run on a node with internet access:
+
+```bash
+export DATAPREP_RAW_ROOT="/scratch/$USER/raw"
+export DATAPREP_DATA_ROOT="$PWD/data"
+hf auth login
+python scripts/01_fetch_imagenet.py --force
+python scripts/02_build_imagenet_manifest.py
+python scripts/04_build_domain_manifests.py
+python scripts/05_build_class_splits.py
+python scripts/06_build_label_embeddings.py
+```
+
+Your Hugging Face account must have accepted the ImageNet terms. Scripts 01 and
+06 require network access; script 06 also downloads Word2Vec/BERT if uncached.
+Keep the domain archives already staged in section 1.
+The new counts are 75,000 train, 7,500 validation, 7,500 test_seen, and 12,500
+test_unseen images. Training images come from the official training split;
+evaluation uses separate official validation images. Training tensors become
+(750, 300) and (750, 768), in the rebuilt seen.json order.
+The new loader has 2,344 training batches and 235 validation batches at batch
+size 32. Do not use the old counts or skip scripts 05/06 as described for the
+legacy bundle below. The archive is replaced only after a successful rebuild.
+
+## Legacy prepared bundle
+
+The instructions below describe the original prepared bundle. Its archives,
+class splits, and label embeddings must be upgraded as described above to use
+the current configuration. The bundle includes the four completed image
+archives, proposed split lists, and the portable pretrained ResNet-18 checkpoint.
 
 The Mac .venv, Git metadata, credentials, Python caches, Mac metadata, download
 intermediates, and old manifests are excluded. The data/manifests directory is
