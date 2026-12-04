@@ -205,12 +205,6 @@ cython_debug/
 # Temporary file for partial code execution
 tempCodeRunnerFile.py
 
-# Downloaded datasets and generated training outputs
-data/
-raw/
-src/artifacts/results/
-src/artifacts/models/*.pt
-
 # Ruff stuff:
 .ruff_cache/
 
@@ -225,9 +219,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Generated ImageNet manifests
-/src/artifacts/data/imagenet_train.csv
-/src/artifacts/data/imagenet_classes.csv
 
-*.err
+*.aux
+*.fls
+*.fdb*
 *.out
+*.bbl
+*.blg
+*.synctex*
