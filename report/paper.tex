@@ -95,27 +95,24 @@
 %\footnotetext{hi}
 
 \begin{abstract} 
-Describe {\bf briefly} the computational problem you tackled, the approach you explored, the analyses you performed, and the results you obtained.
-Point out advantages of your approach compared to prior approaches (if any).
+Standard image classifiers cannot predict classes outside their training labels. Zero-shot learning addresses this limitation by mapping images into a semantic space shared with class names. We investigate whether modern text embeddings improve this approach by revisiting DeViSE while holding the image backbone, loss, and training data fixed. Our planned evaluation compares classic and modern embeddings on seen and unseen classes, uses ConSE as a training-free baseline, and examines how accuracy and hubness change as the candidate vocabulary grows. This study aims to isolate the value of a better label embedding space without large-scale image-text training.
 \end{abstract} 
 
 \section{Introduction}
-{\bf Problem before solution}:
-Begin by describing a (computational) {\bf problem} and why the problem is {\bf important}. If previous research has
-explored plausible solutions to solve the problem, then point out how these approaches may be lacking. Then briefly {\bf motivate}
-why a new approach (the approach you explore in this paper) is worth exploring. Don't go into too much detail yet how it works -- that will
-be left for Section \ref{sec:proposed_method}).
-
-\subsection{Research contributions}
-Describe clearly and concisely what your paper {\bf uniquely} contributes to the research community, i.e., that has never been done before.
-
-\section{Related Work}
-
-\subsection{The Limits of Fixed-Label Classification}
 
 An image classifier at its root takes in an image and outputs one of $N$ classes it was trained on using an $N$-way softmax. This, trivially, completely blocks the model from predicting classes outside of its training scope. It also treats classes as unrelated, so learned knowledge cannot be transferred outside of its domain (Frome et al., 2013). If one wanted a classification space of $N$ classes, training would need a sufficient number of examples for each class, which creates another bottleneck as data becomes harder to collect when $N$ increases. Rare concepts are hit the hardest, since they may only have a handful of labeled images available.
 
 The method of zero-shot learning (ZSL) aims to solve this by using disjoint training and test classes. A ZSL model should be able to infer classes outside of its training set by using side information to link them (Li, H.T., 2022). A stricter and more realistic version of this is generalized zero-shot learning (GZSL), where the model must choose between both the seen and unseen classes at test time instead of only the unseen ones (Xian et al., 2017). This matters because a model that is biased toward the classes it was trained on can look strong in the plain ZSL setting and fall apart in the generalized one.
+
+DeViSE and ConSE show that a frozen text embedding space can support zero-shot image classification, but they were only tested with 2013-era word vectors and their unseen-class accuracy was low. CLIP and LiT reach much higher accuracy, but only by training at least one encoder on tens to hundreds of millions of image-text pairs, which is far beyond the resources of this project. What remains unclear is how much of that gap comes from the quality of the label embedding space alone.
+
+\subsection{Research contributions}
+
+Our project addresses this by revisiting the DeViSE approach with modern embedding models while keeping the image backbone, loss, and training data fixed. We will evaluate under the protocol of Xian et al., drawing unseen classes from outside ImageNet's 1,000 training classes and reporting seen, unseen, and harmonic-mean accuracy. We will also measure how accuracy and hubness change as the candidate vocabulary grows, and compare against ConSE as a training-free baseline. Whether or not modern embeddings close part of the gap, the result will show how far a better text space can carry a model trained only on ImageNet-scale labeled data.
+
+\section{Related Work}
+
+\subsection{Semantic Side Information}
 
 Early ZSL work relied on hand-built side information. Lampert et al.\ (2009) described each class with a vector of attributes, such as whether an animal has stripes or lives in water, and Palatucci et al.\ (2009) used similar semantic codes. These methods work, but every new class requires someone to annotate it, which brings back the same scaling problem ZSL was meant to avoid. The alternative is to learn the side information automatically from text, by embedding the class labels in a semantic space and placing images in that same space.
 
@@ -150,12 +147,6 @@ The current state of the art takes a different route. CLIP trains an image encod
 CLIP also shows that how a label is phrased matters. Wrapping class names in the template ``A photo of a \{label\}.'' improved ImageNet accuracy by 1.3\%, and averaging the embeddings of 80 different prompts added another 3.5\%. It is worth noting that CLIP uses ``zero-shot'' to mean transfer to unseen datasets rather than unseen categories. Many ImageNet classes almost certainly appear somewhere in its training pairs, so its numbers are not directly comparable to classic ZSL results.
 
 LiT takes a middle path by keeping a pretrained image encoder frozen and training only the text encoder to match it (Zhai et al., 2022). The authors found that a locked image model paired with a trainable text model worked best among the configurations they tried. This reached 84.5\% zero-shot accuracy on ImageNet, and models trained on 24 million public image-text pairs matched earlier models trained on 400 million. Our design is roughly the reverse of LiT, since we freeze the text side and train the image side, which LiT's results suggest may be the harder direction.
-
-\subsection{Our Contribution}
-
-DeViSE and ConSE show that a frozen text embedding space can support zero-shot image classification, but they were only tested with 2013-era word vectors and their unseen-class accuracy was low. CLIP and LiT reach much higher accuracy, but only by training at least one encoder on tens to hundreds of millions of image-text pairs, which is far beyond the resources of this project. What remains unclear is how much of that gap comes from the quality of the label embedding space alone.
-
-Our project addresses this by revisiting the DeViSE approach with modern embedding models while keeping the image backbone, loss, and training data fixed. We will evaluate under the protocol of Xian et al., drawing unseen classes from outside ImageNet's 1,000 training classes and reporting seen, unseen, and harmonic-mean accuracy. We will also measure how accuracy and hubness change as the candidate vocabulary grows, and compare against ConSE as a training-free baseline. Whether or not modern embeddings close part of the gap, the result will show how far a better text space can carry a model trained only on ImageNet-scale labeled data.
 
 \section{Proposed Method}
 \label{sec:proposed_method}
