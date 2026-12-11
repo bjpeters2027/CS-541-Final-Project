@@ -1,0 +1,307 @@
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%% ICML 2017 EXAMPLE LATEX SUBMISSION FILE %%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Use the following line _only_ if you're still using LaTeX 2.09.
+%\documentstyle[cs541,epsf,natbib]{article}
+% If you rely on Latex2e packages, like most moden people use this:
+\documentclass{article}
+\makeatletter
+\def\input@path{{provided-styles/}}
+\makeatother
+% use Times
+\usepackage{times}
+\usepackage{booktabs}
+\usepackage[T1]{fontenc}
+% For figures
+\usepackage{graphicx} % more modern
+%\usepackage{epsfig} % less modern
+\usepackage{subfigure} 
+
+% For citations
+\usepackage{natbib}
+
+% For algorithms
+\usepackage{algorithm}
+\usepackage{algorithmic}
+
+% As of 2011, we use the hyperref package to produce hyperlinks in the
+% resulting PDF.  If this breaks your system, please commend out the
+% following usepackage line and replace \usepackage{cs541} with
+% \usepackage[nohyperref]{cs541} above.
+\usepackage{hyperref}
+
+% Packages hyperref and algorithmic misbehave sometimes.  We can fix
+% this with the following command.
+\providecommand{\theHalgorithm}{\arabic{algorithm}}
+
+\usepackage[accepted]{cs541}
+
+
+% The \icmltitle you define below is probably too long as a header.
+% Therefore, a short form for the running title is supplied here:
+\icmltitlerunning{Zero-Shot Image Classification}
+
+\begin{document} 
+
+\twocolumn[
+\icmltitle{Zero-Shot Image Classification via Modern Word Embeddings}
+
+% It is OKAY to include author information, even for blind
+% submissions: the style file will automatically remove it for you
+% unless you've provided the [accepted] option to the icml2017
+% package.
+
+% list of affiliations. the first argument should be a (short)
+% identifier you will use later to specify author affiliations
+% Academic affiliations should list Department, University, City, Region, Country
+% Industry affiliations should list Company, City, Region, Country
+
+% you can specify symbols, otherwise they are numbered in order
+% ideally, you should not use this facility. affiliations will be numbered
+% in order of appearance and this is the preferred way.
+\icmlsetsymbol{equal}{*}
+
+\begin{icmlauthorlist}
+% TODO: Replace with the complete author list.
+\icmlauthor{Brendon Peters}{wpi}
+\icmlauthor{Samuel Goldsmith}{wpi}
+\icmlauthor{Tyler Garofalo}{wpi}
+\end{icmlauthorlist}
+
+\icmlaffiliation{wpi}{Worcester Polytechnic Institute}
+
+\icmlcorrespondingauthor{Brendon Peters}{bjpeters@wpi.edu}
+\icmlcorrespondingauthor{Samuel Goldsmith}{srgoldsmith@wpi.edu}
+\icmlcorrespondingauthor{Tyler Garofalo}{trgarofalo@wpi.edu}
+
+% You may provide any keywords that you 
+% find helpful for describing your paper; these are used to populate 
+% the "keywords" metadata in the PDF but will not be shown in the document
+\icmlkeywords{zero-shot learning, image classification, word embeddings}
+
+\vskip 0.3in
+]
+
+% this must go after the closing bracket ] following \twocolumn[ ...
+
+% This command actually creates the footnote in the first column
+% listing the affiliations and the copyright notice.
+% The command takes one argument, which is text to display at the start of the footnote.
+% The \icmlEqualContribution command is standard text for equal contribution.
+% Remove it (just {}) if you do not need this facility.
+
+\printAffiliationsAndNotice{}  % leave blank if no need to mention equal contribution
+%\printAffiliationsAndNotice{\icmlEqualContribution} % otherwise use the standard text.
+%\footnotetext{hi}
+
+\begin{abstract}
+Conventional image classifiers are restricted to the classes observed during training. This work investigates whether a convolutional neural network can classify previously unseen classes by projecting images into a fixed, pretrained text embedding space. We compare Word2Vec, BERT, and GloVe embeddings with cross-entropy and cosine-similarity loss, and evaluate seen-class, unseen-class, generalized zero-shot, and transfer performance. Word2Vec with cross-entropy achieved 21.17\% top-1 accuracy on held-out ImageNet classes, falling to 2.62\% when seen labels were included. GloVe with cross-entropy achieved the highest reported top-1 transfer accuracy on AwA2, CUB, and SUN. These results indicate that fixed text embeddings enable above-chance unseen-class classification, but substantial bias toward seen classes remains.
+\end{abstract}
+\section{Introduction}\label{introduction}
+
+\subsection{Problem}
+
+When we train a classifier, we have to learn on a static number of classes, but what if we want to generalize to any class? There have been many proposed ways to do this, but our domain is specifically within the context of image classification. Typically, this is trained by comparing the labels to the predicted label; however, what if we were to compare them within the same embedding space. OpenAI has proposed a solution titled DeViSE, but we want to see if we can predict the labels within a fixed embedding space and as a direct output of the CNN. The established precedent for what we are trying to achieve is the DeViSE This would allow us to use a frozen embedding model and not have to train both models at the same time.
+
+\subsection{Project Objective}
+
+Can a CNN trained to map images into a fixed text embedding space learn semantic relationships between visual features and class labels that allow it to generalize to previously unseen classes? Our goal is to develop a CNN that produces image embeddings aligned with a fixed text embedding space. Evaluate its ability to classify both seen and unseen classes, compare its performance against conventional classifiers, and investigate how vocabulary size affects accuracy.
+
+\subsection{Research Contributions}
+
+Our contribution is a controlled comparison of Word2Vec, BERT, and GloVe label spaces using a shared CNN backbone and training data under cross-entropy and cosine-similarity losses. This revisits the DeViSE approach to examine how the choice of frozen text embeddings affects zero-shot classification without large-scale image-text training.
+
+\section{Related Work}\label{background}
+
+\subsection{The Limits of Fixed-Label Classification}
+
+An image classifier at its root takes in an image and outputs one of N classes it was trained on using an N-way softmax. This, trivially, completely blocks the model from predicting classes outside of its training scope. It also treats classes as unrelated, so learned knowledge cannot be transferred outside of its domain \citep{frome2013}. If one wanted a classification space of N classes, training would need a sufficient number of examples for each class, which creates another bottleneck as data becomes harder to collect when N increases. Rare concepts are hit the hardest, since they may only have a handful of labeled images available.
+
+The method of zero-shot learning (ZSL) aims to solve this by using disjoint training and test classes. A ZSL model should be able to infer classes outside of its training set by using side information to link them (Li, H.T. 2022). A stricter and more realistic version of this is generalized zero-shot learning (GZSL), where the model must choose between both the seen and unseen classes at test time instead of only the unseen ones \citep{xian2017}. This matters because a model that is biased toward the classes it was trained on can look strong in the plain ZSL setting and fall apart in the generalized one.
+
+Early ZSL work relied on hand-built side information. \citet{lampert2009} described each class with a vector of attributes, such as whether an animal has stripes or lives in water, and \citet{palatucci2009} used similar semantic codes. These methods work, but every new class requires someone to annotate it, which brings back the same scaling problem ZSL was meant to avoid. The alternative is to learn the side information automatically from text, by embedding the class labels in a semantic space and placing images in that same space.
+
+\subsection{Word Embeddings as a Label Space}
+
+Word embeddings allow semantic meaning comparison; words like pear and apple will be nearby in the space, permitting direct evaluation. This works because words that show up in similar contexts end up with similar vectors. Word2vec learns these vectors by predicting the words surrounding a given word \citep{mikolov2013}, GloVe fits them to how often words co-occur across a whole corpus \citep{pennington2014}, and FastText adds pieces of words so that rare or unseen terms can still be embedded \citep{bojanowski2017}. By placing images in the space, comparisons can be multimodal: an image is classified by finding the label vector closest to it.
+
+These classic embedders share a weakness, which is that every word gets exactly one vector no matter how it is used. A label like "crane" has to represent both the bird and the construction machine, and "boxer" has to cover both a dog breed and an athlete. \citet{radford2021} ran into exactly these collisions in the ImageNet and Oxford Pets class names. Newer embedding models are contextual and trained on far larger corpora, and many can embed a full phrase such as "a photo of a crane, a type of bird" rather than a single word. By using newer embedders that have more refined spaces and can handle context, the generalization of the space can likely be improved.
+
+\subsection{Mapping Images into the Embedding Space}
+
+DeViSE maps features from an ImageNet-trained CNN into a frozen word2vec space through a learned linear projection \citep{frome2013}. A hinge ranking loss pushes the correct label's similarity above that of incorrect labels, enabling classification by nearest-label lookup. Its unseen-class accuracy declined when seen labels were included among the candidates, revealing a bias toward training classes.
+
+Shortly after, \citet{norouzi2014} proposed ConSE, which needs no new training at all. ConSE takes an existing classifier\textquotesingle s top predictions and embeds the image as an average of those labels\textquotesingle{} word vectors, weighted by the classifier\textquotesingle s confidence. Despite its simplicity, it outperformed DeViSE on ImageNet zero-shot learning. Since it is cheap to run with any embedding model, it serves as a natural baseline for our work.
+
+\subsection{Evaluating Zero-Shot Models}
+
+Comparing these results is harder than it looks, because early ZSL papers did not share an evaluation protocol. \citet{xian2017} showed that in the standard split of the Animals with Attributes dataset, 6 of the 10 supposedly unseen test classes were part of ImageNet\textquotesingle s 1,000 classes. Any model built on an ImageNet-pretrained backbone had therefore already been trained on them. When Xian et al. built new splits with no overlap, reported accuracies dropped, showing the leakage had inflated earlier results. They also argued that hyperparameters should be tuned on a set of validation classes kept separate from both the training and test classes.
+
+For the generalized setting, Xian et al. score models with the harmonic mean of seen-class and unseen-class accuracy rather than a simple average. A simple average lets high accuracy on seen classes hide poor accuracy on unseen ones, while the harmonic mean stays low unless both are good. Under this metric, ranking-based methods such as DeViSE held up well. This matters directly for our project: since our image backbone is pretrained on ImageNet, our unseen test classes have to come from outside those 1,000 classes for the results to mean anything.
+
+A second issue comes from nearest-neighbor search in high-dimensional spaces. \citet{dinu2015} showed that when images are mapped into a word space, a few label vectors become "hubs" that sit near a large share of the mapped images, pushing the correct labels further down the ranking. Hubness is a known property of high-dimensional data \citep{radovanovic2010}, and it should grow worse as the number of candidate labels increases. Dinu et al. reduced it by adjusting similarity scores after the mapping, based on how close each label is to many images at once. Since we plan to test how performance scales with vocabulary size, hubness is a likely confounder that we will need to measure.
+
+\subsection{Contrastive Vision-Language Models}
+
+CLIP jointly trains image and text encoders with a contrastive objective on 400 million image-text pairs, then classifies images by similarity to encoded class names \citep{radford2021}. LiT instead freezes a pretrained image encoder and trains the text encoder to match it \citep{zhai2022}. Both use large-scale image-text training, whereas our approach learns an image-to-text projection into a frozen text embedding space. Importantly, CLIP's ``zero-shot'' evaluation measures transfer to unseen datasets, not necessarily unseen categories, so its results are not directly comparable to classic ZSL.
+
+\section{Proposed Method}\label{methods}
+
+\subsection{Hypothesis}
+
+We hypothesize that a CNN trained to align image features with pretrained text embeddings will achieve above-chance classification accuracy on classes excluded from visual training. We also expect that as the number of candidate classes in the embedding vocabulary increases, the model\textquotesingle s classification accuracy will decrease. Finally, we expect that our model learned off of text embeddings will have an easier time generalizing off of unseen data.
+
+\section{Experiment}
+\subsection{Experimental Design}
+
+Our experiment had six experimental groups and three control groups. The experimental groups involve the projection into the embedding space for classification that we are trying to test for. They vary based on the embedding model they use, and based on the loss function they train on. They all have a CNN backbone and are trained on the same ImageNet training dataset. Two of them use Word2Vec as the embedding model, two use BERT, and the final two use GloVe. For each embedding model, one will be trained with cross-entropy loss while the other will be trained with cosine-similarity loss.
+
+Our control groups are a CNN classifier trained without embeddings for control across the training data, ConSE for zero-shot comparison, and CLIP for generalized zero-shot comparison. CLIP was the harder benchmark to compare up against but shared a similar scientific approach.
+
+We test our models across multiple datasets to evaluate its ability to conduct zero-shot transfer learning but train on only one to control. Other independent variables include embedding model, loss function, and to a degree hyperparameters. We performed hyperparameter tuning with Optuna as a sub-objective to ensure we are operating with the best model we can. We tuned the learning rate, the batch size, the weight decay, the learning rate schedule, and label smoothing. Our dependent variables were classification accuracy under seen classes, classification accuracy under unseen classes, zero-shot accuracy, and then transfer learning accuracy for each testing dataset.
+
+To ensure validity and reliability, we prepped the data for fair training. To enforce randomization, training data was shuffled, and random seeds were documented. Class selection and partitioning procedures were recorded for reproducibility. To ensure model blinding, unseen-class test images were excluded from model development and training. We documented model architectures, training procedures, datasets, and hyperparameters to support reproducibility. To ensure quality controls, we kept the pretrained text embedding model frozen, the pretrained CNN model frozen, used consistent evaluation procedures, and ensured that unseen classes have not been used for visual training.
+
+\subsection{Procedure}
+
+Before starting any training, we first obtained a subset of image data from ImageNet, which normally contains approximately 1.28 million training images across 1,000 classes. Our subset was pulled from the \href{https://www.kaggle.com/competitions/imagenet-object-localization-challenge/data}{ImageNet Object Localization Challenge} on Kaggle. We then obtained image data from three smaller Kaggle datasets: \href{https://cvml.ista.ac.at/AwA2/}{Animals with Attributes 2} (AWA2), \href{https://cs.brown.edu/people/gmpatter/sunattributes.html}{SUN Attribute Database}, and \href{https://data.caltech.edu/records/65de6-vp158}{CUB-200-2011}. We then obtained our pretrained Word2Vec, BERT, and GloVe embedding models and created a lookup function for candidate class labels for each. Next, we could build the models with pytorch and set up the training loop with our starting hyperparameters. Once we had that, we were able to start training our four CNN's and projection network's to produce embeddings aligned with its corresponding class-label embeddings and trained on its respective training data. We used Optuna to tune the hyperparameters and then retrained the four models to the optimal ones. Once we had our optimally tuned and trained models, we trained two CNN's to produce labels aligned with its corresponding class-label embeddings. Then, we evaluated all the models on images from classes included in training, comparing the cross-entropy loss trained models and cosine similarity loss trained models. Finally, we evaluated zero-shot performance on all of our experimental models and DeViSE using a validation dataset from ImageNet that includes unseen images, and a validation dataset from our three smaller Kaggle Datasets, also comparing cross-entropy loss trained model and cosine similarity loss trained model.
+
+\subsection{Evaluation and Analysis}
+
+We recorded training behavior based on hyperparameters, classification performance, and changes in accuracy as the embedding models change. We compared classification accuracies across experimental conditions and baseline models. We measured four primary accuracy metrics: seen class accuracy, accuracy when classifying images belonging to classes included in training; unseen class accuracy, accuracy when classifying images belonging to classes excluded from training; transfer learning accuracy, accuracy when classifying images belonging to the smaller Kaggle datasets; generalized zero-shot accuracy, accuracy when classifying unseen images while both seen and unseen classes are included in the candidate vocabulary (ImageNet Validation Set). We also obtained loss values for both cross-entropy loss and cosine similarity loss based models, but didn't observe them in our results or evaluation. We only used them to determine early stopping in training. We also performed some visual evaluations on the predicted labels in the embedding space. We used PCA to reduce the embeddings down to three dimensions and plotted them in a three dimensional space. We plotted the top five predicted labels, the forty-five next nearest neighbors, and the true label all in the reduced embedding space to illustrate the model\textquotesingle s preference. We plotted them in the Word2Vec, BERT, and GloVe embedding spaces.
+
+\section{Results}\label{results}
+
+\subsection{Seen and Unseen Class Accuracy}\label{seen-and-unseen-class-accuracy}
+
+The fixed-label ResNet-18 achieved 67.65\% top-1 accuracy on seen ImageNet classes. The strongest embedding configuration on the same task, Word2Vec with cross-entropy, achieved 34.56\%. This configuration also led the six embedding models on held-out ImageNet classes, reaching 21.17\% top-1 and 48.39\% top-5 accuracy when the candidate vocabulary was restricted to the 200 held-out classes. All six embedding configurations exceeded the guessing rate of 0.50\% in this setting. Appendix~\ref{app:accuracies} reports the full comparison.
+
+\subsection{Unseen Accuracy with Seen Classes in the Vocabulary}\label{unseen-accuracy-with-seen-classes-in-the-vocabulary}
+
+Adding the 800 seen labels to the candidate vocabulary reduced top-1 accuracy for all six embedding configurations on the same held-out test split. Word2Vec with cross-entropy fell from 21.17\% to 2.62\% top-1 accuracy and from 48.39\% to 15.70\% top-5 accuracy. In this setting, 92.04\% of its top-1 predictions were seen classes, even though every test image belonged to a held-out class. Word2Vec with cosine loss achieved the highest top-1 accuracy with the joint vocabulary at 3.49\%, while Word2Vec with cross-entropy retained the highest top-5 accuracy.
+
+\subsection{Transfer to AwA2, CUB, and SUN}\label{transfer-to-a2a2-cub-and-sun}
+
+GloVe with cross-entropy achieved the highest top-1 accuracy on the evaluated AwA2, CUB, and SUN datasets, at 52.0\%, 4.2\%, and 15.3\%, respectively. All three results exceed the guessing rates of 10\% for AwA2, 2\% for CUB, and 1.39\% for SUN.
+
+\section{Discussion}\label{discussion-limitations}
+
+The models were notably able to derive features from the images. For example, on a picture of a dolphin, the Word2Vec model ranked ``dolphin'' first and also guessed other aquatic animals. However, the models often could not derive enough side information to deduce an exact true label from a large vocabulary. The embedders played an important role in the accuracy and zero-shot performance. BERT was lacking in this use case because it was made for next-token prediction rather than direct word embedding.
+
+The drop in accuracy was most apparent when seen and unseen classes competed. Word2Vec with cross-entropy achieved 21.17\% top-1 accuracy when only unseen labels were in the vocabulary, but fell to 2.62\% when seen labels were added. In the joint vocabulary, the model chose seen classes 92.04\% of the time even though, in this test, all the images belonged to unseen classes. This suggests that the model's preference for seen labels made it harder to select the correct unseen label.
+
+\section{Conclusions and Future Work}\label{conclusions-future-work}
+
+What we found with doing this project is that it actually generated more questions than it had answered. Based on our identified limitations and scope, there were several aspects of our project we wish we could have experimented further on. We noticed that our results heavily preferred the seen classes over the unseen classes. There is more to investigate to determine why that is. Future work could include turning up the temperature to make it more likely to find the true label in the top-k results. It could include experimenting with L1 or L2 regularization to penalize the large weights. We could also address class overfitting by training on the entirety of ImageNet.
+
+Another observation was how in theory cosine-similarity should be our strongest loss function but it ended up being our weakest. Our theory is that this is due to the small scale of the similarity values between vectors in close proximity. Including BatchNorm in our projection head could have improved the effectiveness of cosine similarity, punishing more harshly the minor differences between embedding labels.
+
+Finally, we observed that the model didn't seem to be picking up on the embedding space that well considering it heavily prefers seen classes. Increasing dropout, increasing the embedding dimension, or changing other model design choices could improve the models capacity of learning and understanding the embedding space. In future work, we encourage more experimentation with these aspects to fine-tune the model further.
+
+
+\begin{thebibliography}{99}
+\bibitem[Bojanowski et al.(2017)]{bojanowski2017}
+Bojanowski, P., Grave, E., Joulin, A., \& Mikolov, T. (2017). Enriching word vectors with subword information. \emph{TACL}. \url{https://arxiv.org/abs/1607.04606}
+
+\bibitem[Dinu et al.(2015)]{dinu2015}
+Dinu, G., Lazaridou, A., \& Baroni, M. (2015). Improving zero-shot learning by mitigating the hubness problem. \emph{ICLR Workshop}. \url{https://arxiv.org/abs/1412.6568}
+
+\bibitem[Frome et al.(2013)]{frome2013}
+Frome, A., et al. (2013). DeViSE: A deep visual-semantic embedding model. \emph{NeurIPS}, 2121--2129. \url{https://proceedings.neurips.cc/paper/2013/hash/7cce53cf90577442771720a370c3c723-Abstract.html}
+
+\bibitem[Lampert et al.(2009)]{lampert2009}
+Lampert, C. H., Nickisch, H., \& Harmeling, S. (2009). Learning to detect unseen object classes by between-class attribute transfer. \emph{CVPR}, 951--958. \url{https://doi.org/10.1109/CVPR.2009.5206594}
+
+\bibitem[Li(2022)]{li2022}
+Li, H. T. (2022). Add full citation.
+
+\bibitem[Mikolov et al.(2013)]{mikolov2013}
+Mikolov, T., Chen, K., Corrado, G., \& Dean, J. (2013). Efficient estimation of word representations in vector space. \emph{ICLR Workshop}. \url{https://arxiv.org/abs/1301.3781}
+
+\bibitem[Norouzi et al.(2014)]{norouzi2014}
+Norouzi, M., et al. (2014). Zero-shot learning by convex combination of semantic embeddings. \emph{ICLR}. \url{https://arxiv.org/abs/1312.5650}
+
+\bibitem[Palatucci et al.(2009)]{palatucci2009}
+Palatucci, M., Pomerleau, D., Hinton, G. E., \& Mitchell, T. M. (2009). Zero-shot learning with semantic output codes. \emph{NeurIPS}, 1410--1418. \url{https://papers.nips.cc/paper/3650-zero-shot-learning-with-semantic-output-codes}
+
+\bibitem[Pennington et al.(2014)]{pennington2014}
+Pennington, J., Socher, R., \& Manning, C. D. (2014). GloVe: Global vectors for word representation. \emph{EMNLP}, 1532--1543. \url{https://aclanthology.org/D14-1162/}
+
+\bibitem[Radford et al.(2021)]{radford2021}
+Radford, A., et al. (2021). Learning transferable visual models from natural language supervision. \emph{ICML}. \url{https://arxiv.org/abs/2103.00020}
+
+\bibitem[Radovanovic et al.(2010)]{radovanovic2010}
+Radovanović, M., Nanopoulos, A., \& Ivanović, M. (2010). Hubs in space: Popular nearest neighbors in high-dimensional data. \emph{JMLR}, 11, 2487--2531. \url{https://jmlr.org/papers/v11/radovanovic10a.html}
+
+\bibitem[Socher et al.(2013)]{socher2013}
+Socher, R., Ganjoo, M., Manning, C. D., \& Ng, A. Y. (2013). Zero-shot learning through cross-modal transfer. \emph{NeurIPS}, 935--943. \url{https://proceedings.neurips.cc/paper_files/paper/2013/file/2d6cc4b2d139a53512fb8cbb3086ae2e-Paper.pdf}
+
+\bibitem[Weston et al.(2010)]{weston2010}
+Weston, J., Bengio, S., \& Usunier, N. (2010). Large scale image annotation: Learning to rank with joint word-image embeddings. \emph{Machine Learning}, 81(1), 21--35. \url{https://doi.org/10.1007/s10994-010-5198-3}
+
+\bibitem[Xian et al.(2017)]{xian2017}
+Xian, Y., Schiele, B., \& Akata, Z. (2017). Zero-shot learning -- the good, the bad and the ugly. \emph{CVPR}. \url{https://arxiv.org/abs/1703.04394}
+
+\bibitem[Zhai et al.(2022)]{zhai2022}
+Zhai, X., et al. (2022). LiT: Zero-shot transfer with locked-image text tuning. \emph{CVPR}, 18123--18133. \href{https://arxiv.org/abs/2111.07991}{https://arxiv.org/abs/2111.07991}
+
+\bibitem[Xian et al.(2018)]{xian2018}
+Y. Xian, C. H. Lampert, B. Schiele, Z. Akata. "Zero-Shot Learning - A Comprehensive Evaluation of the Good, the Bad and the Ugly", IEEE Transactions on Pattern Analysis and Machine Intelligence (T-PAMI) 40(8), 2018. (arXiv:1707.00600 {[}\href{http://cs.cv}{cs.CV}{]})
+\bibitem[Xiao et al.(n.d.)]{xiao0}
+J. Xiao, J. Hays, K. Ehinger, A. Oliva, and A. Torralba. 
+\href{https://3dvision.princeton.edu/projects/2010/SUN/paper.pdf}{\textbf{SUN Database: Large-scale Scene Recognition from Abbey to Zoo}}. 
+IEEE Conference on Computer Vision and Pattern Recognition (\textbf{CVPR})
+\bibitem[Xiao et al.(n.d.)]{xiao1}
+J. Xiao, K. A. Ehinger, J. Hays, A. Torralba, and A. Oliva. 
+\href{https://3dvision.princeton.edu/projects/2010/SUN/paperIJCV.pdf}{\textbf{{\emph{SUN Database}: Exploring a Large Collection of Scene Categories 
+}}} International Journal of Computer Vision (\textbf{IJCV})
+\bibitem[ImageNet(2012)]{imagenet}
+ImageNet (ILSVRC 2012), with additional specialized image datasets to be selected for unseen-class evaluation.
+\end{thebibliography}
+\onecolumn
+\section*{Appendices}
+\appendix
+\section{Model Accuracies}\label{app:accuracies}
+\begin{table}[!htbp]
+\centering
+\caption{Reported model accuracies. Values in parentheses are top-5 accuracies; dashes indicate unreported results. CE denotes cross-entropy and Cos. denotes cosine-similarity loss.}
+\label{tab:accuracies}
+\small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+Dataset & CLIP & ConSE (10) & ResNet & W2V CE & W2V Cos. & BERT CE & BERT Cos. & GloVe CE \\
+\midrule
+ImageNet seen & -- & 54.3\% (60\%) & 67.65\% (88.29\%) & 34.56\% (61.73\%) & 22.08\% (45.54\%) & 16.78\% (38.29\%) & 9.78\% (22.46\%) & 33.9\% (61.2\%) \\
+ImageNet unseen & -- & 1.4\% (3.9\%) & -- & 21.17\% (48.39\%) & 13.99\% (36.9\%) & 11.08\% (30.71\%) & 8.3\% (20.39\%) & 18.2\% (43.2\%) \\
+ImageNet generalized & 76.2\% & 0.2\% (3\%) & -- & 2.62\% (15.7\%) & 3.49\% (12.32\%) & 1.86\% (9.58\%) & 2.21\% (7.55\%) & 2.2\% (13.5\%) \\
+Transfer AwA2 & -- & -- & -- & 51.5\% (79\%) & 44\% (77\%) & 23.5\% (73\%) & 33.5\% (59.5\%) & 52.0\% (79.5\%) \\
+Transfer CUB & -- & -- & -- & 2.5\% (11.5\%) & 2.4\% (10.8\%) & 1.5\% (11.6\%) & 3.1\% (10.1\%) & 4.2\% (16.9\%) \\
+Transfer SUN & -- & -- & -- & 14.79\% (40.76\%) & 11.46\% (33.61\%) & 12.08\% (35.35\%) & 4.51\% (17.36\%) & 15.3\% (37.0\%) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+\section{Visualizations}\label{app:visualizations}
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{media/Plot1.png}
+\caption{Embedding-space visualization 1 (BERT).}
+\label{fig:embedding1}
+\end{figure}
+\clearpage
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{media/Plot2.png}
+\caption{Embedding-space visualization 2 (Word2Vec).}
+\label{fig:embedding2}
+\end{figure}
+\begin{figure}[!htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{media/Plot3.png}
+\caption{Embedding-space visualization (GloVe).}
+\label{fig:embedding3}
+\end{figure}
+
+\end{document}
